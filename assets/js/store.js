@@ -3,6 +3,7 @@ import { SEED, ECOM_VENTURE } from './seed.js';
 import { num, today } from './ui.js';
 import { propertyMetrics } from './fin.js';
 import { dynastyDeadlines } from './dynasty.js';
+import { docDeadlines, assetValue } from './lifeadmin.js';
 
 const KEY = 'dcos.state.v1';
 let state = null;
@@ -89,7 +90,7 @@ export function wealth() {
   const owned = s.properties.filter((p) => p.status !== 'Target');
   const propValue = owned.reduce((t, p) => t + toBase(propertyMetrics(p).value, p.ccy), 0);
   const propDebt = owned.reduce((t, p) => t + toBase(p.mortgageBalance, p.ccy), 0);
-  const otherAssets = s.others.filter((o) => o.kind === 'asset').reduce((t, o) => t + toBase(o.value, o.ccy), 0);
+  const otherAssets = s.others.filter((o) => o.kind === 'asset').reduce((t, o) => t + toBase(assetValue(o), o.ccy), 0);
   const otherLiab = s.others.filter((o) => o.kind === 'liability').reduce((t, o) => t + toBase(o.value, o.ccy), 0);
   const assets = cashTotal + invest + propValue + otherAssets;
   const liabilities = propDebt + otherLiab;
@@ -185,6 +186,7 @@ export function deadlines(withinDays = 60) {
     (r.quotes || []).forEach((q) => push(q.validUntil, `Quote expires: ${r.title} (${state.suppliers.find((x) => x.id === q.supplier)?.name || q.supplierName || 'supplier'})`, 'Sourcing', '#/procure/sourcing'));
   });
   dynastyDeadlines(state).forEach((d) => push(d.date, d.title, d.kind, d.href));
+  docDeadlines(state).forEach((d) => push(d.date, d.title, d.kind, d.href));
   state.decisions.filter((d) => !d.outcome || d.outcome === 'Pending').forEach((d) => push(d.reviewDate, `Review decision: ${d.title}`, 'Decision', '#/math/decisions'));
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }

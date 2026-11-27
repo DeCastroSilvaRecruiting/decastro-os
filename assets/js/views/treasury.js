@@ -1,4 +1,5 @@
 import * as store from '../store.js';
+import { assetValue } from '../lifeadmin.js';
 import { esc, icon, money, compact, fnum, tableHTML, tabsHTML, lineChart, barsHTML, num, fmtDate, openForm, toast } from '../ui.js';
 import { crudActions, crudRows } from '../schemas.js';
 
@@ -69,7 +70,7 @@ function othersTab(s) {
     ${crudRows(tableHTML([
       { k: 'name', label: 'Item', fmt: (r) => `<b>${esc(r.name)}</b>` }, { k: 'category', label: 'Category' },
       { k: 'kind', label: 'Kind', fmt: (r) => `<span class="badge ${r.kind === 'asset' ? 'green' : 'red'}">${esc(r.kind)}</span>` },
-      { k: 'value', label: `Value (${b})`, num: true, fmt: (r) => money(store.toBase(r.value, r.ccy), b) },
+      { k: 'value', label: `Value (${b})`, num: true, fmt: (r) => `${money(store.toBase(assetValue(r), r.ccy), b)}${r.autoValue && r.kind === 'asset' ? '<div class="small muted">depreciated</div>' : ''}` },
     ], s.others, { act: 'crudEdit', empty: 'Vehicles, valuables, receivables, business stakes, credit cards and personal loans. Property, investments and cash have their own pages.' }), 'others')}</div>`;
 }
 

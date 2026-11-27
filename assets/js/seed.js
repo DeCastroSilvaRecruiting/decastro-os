@@ -83,7 +83,8 @@ export const SEED = {
     tower: { sky: 'live', layer: 'pipeline', play: false },
     game: { active: 'matthew', avatars: null, learned: {} },
     art: { repo: '' },
-    dynasty: { setup: {}, sim: null, premiumCap: 0.2, profit: '', bankCapital: [] },   // site repo for Art Studio uploads; blank = <github owner>/decastro-os
+    dynasty: { setup: {}, sim: null, premiumCap: 0.2, profit: '', bankCapital: [] },
+    lifeAdmin: { expected: [], rules: [], whatsapp: '', ct: {}, dayFirst: true },   // site repo for Art Studio uploads; blank = <github owner>/decastro-os
   },
   // Units of base currency per 1 unit of currency. USD is the CBUAE peg.
   fx: { AED: 1, USD: 3.6725, CNY: 0.52 },
@@ -130,6 +131,9 @@ export const SEED = {
     { id: 'c_nw', title: 'Quarterly empire review (net worth, ventures, wiki)', entity: 'Personal', due: '', recurrence: 'Quarterly', status: 'Open', notes: 'Record a net-worth snapshot and review every venture score.' },
     { id: 'c_ct', title: 'Confirm UAE Corporate Tax registration & filing obligations for each entity', entity: 'Personal', due: '', recurrence: 'Annual', status: 'Open', notes: 'Verify current rules on tax.gov.ae / with an adviser before relying on any date.' },
   ],
+  // Life Admin: documents and renewals, bank transactions (metadata only, kept in this browser and the encrypted vault)
+  documents: [],    // {id, title, category, country, holder, issuer, ref4, issued, expiry, lead, tracked, stale, location, status, checks:{}}
+  transactions: [], // {id, date, description, amount (signed), ccy, account, category, source}
   // Dynasty: the family wealth structure (foundation, policies, family bank, governance)
   family: [],      // {id, name, relation, birthDate, generation, roles, residency}
   policies: [],    // {id, insurer, regulator, kind, status, lifeInsured, owner, beneficiary, sumAssured, ccy, premium, frequency, surrender}

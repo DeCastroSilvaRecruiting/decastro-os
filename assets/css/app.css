@@ -689,3 +689,15 @@ body:has(.farm-immersive) {overflow:hidden;}
 .dy-event { border-top: 1px solid var(--line); padding: 8px 0; }
 .dy-event summary { cursor: pointer; font-size: 14px; }
 @media (max-width: 640px) { .dy-phases { grid-template-columns: 1fr; } .dy-node { min-width: 0; } }
+
+/* ---------- Life Admin ---------- */
+.la-renew { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--panel-2); }
+.la-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.la-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); }
+.la-chip.have { border-color: rgba(79,178,134,.45); color: var(--green); }
+.la-chip.miss { border-style: dashed; }
+.la-bands { display: grid; gap: 6px; }
+.la-bands > div { display: flex; gap: 10px; align-items: center; }
+.la-bands .badge { min-width: 70px; text-align: center; }
+button.link { background: none; border: 0; padding: 0 2px; color: var(--gold); cursor: pointer; font: inherit; text-decoration: underline; }
+button.link.muted { color: var(--muted); text-decoration: none; }

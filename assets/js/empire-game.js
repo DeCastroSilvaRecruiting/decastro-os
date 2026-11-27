@@ -3,6 +3,7 @@
 // Pure functions of state (no DOM), shared by The Tower, the Command Centre and tests.
 import { FLOW, readiness, nextStage } from './gates.js';
 import { dynastyAlerts } from './dynasty.js';
+import { lifeAlerts } from './lifeadmin.js';
 
 const num = (x) => (Number.isFinite(+x) ? +x : 0);
 const dayDiff = (a, b) => Math.round((new Date(`${a}T00:00:00`) - new Date(`${b}T00:00:00`)) / 86400000);
@@ -123,7 +124,7 @@ export function attention(s, ctx = {}) {
   const t = ctx.today, need = [];
   const add = (k, sev, text, href, extra = {}) => need.push({ k, sev, text, href, ...extra });
   for (const d of ctx.deadlines || []) {
-    const k = d.href.startsWith('#/procure') ? 'procure' : d.href.startsWith('#/legal') || d.href.startsWith('#/dynasty') ? 'legal' : d.href.startsWith('#/math') ? 'math' : d.href.startsWith('#/ventures') ? 'ventures' : 'core';
+    const k = d.href.startsWith('#/procure') ? 'procure' : d.href.startsWith('#/legal') || d.href.startsWith('#/dynasty') || d.href.startsWith('#/life') ? 'legal' : d.href.startsWith('#/math') ? 'math' : d.href.startsWith('#/ventures') ? 'ventures' : 'core';
     const venture = d.href.startsWith('#/ventures/') ? d.href.split('/')[2] : undefined;
     add(k, d.days < 0 ? 3 : d.days <= 7 ? 2 : 1, `${d.days < 0 ? `Overdue by ${-d.days} day${d.days === -1 ? '' : 's'}` : d.days === 0 ? 'Due today' : `Due in ${d.days} day${d.days === 1 ? '' : 's'}`}: ${d.title}`, d.href, { venture, xp: k === 'procure' ? 30 : 25 });
   }
@@ -148,6 +149,7 @@ export function attention(s, ctx = {}) {
   const building = (s.ventures || []).filter((v) => ['Build', 'Launch', 'Scale'].includes(v.stage));
   for (const v of building) if (!v.entity || !(s.journal || []).some((j) => j.entity === v.entity)) add('finance', 2, `${v.name} is at ${v.stage} with no books open`, '#/finance', { venture: v.id, xp: 30 });
   for (const a of ctx.procureAlerts || []) add('procure', a.tone === 'red' ? 3 : 2, a.text, a.href, { xp: 30 });
+  for (const a of lifeAlerts(s, ctx.toBase)) if (a.sev >= 2 || /spending|charged/.test(a.text)) add('treasury', a.sev, a.text, a.href, { xp: 15 });
   for (const a of dynastyAlerts(s, ctx.toBase)) if (!/review overdue|^Life-event review open/.test(a.text)) add('legal', a.sev, a.text, a.href, { xp: 25 });
   // de-duplicate on text
   const seen = new Set();

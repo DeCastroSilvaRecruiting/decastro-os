@@ -21,12 +21,13 @@ import mathlab from './views/mathlab.js';
 import settings from './views/settings.js';
 import art from './views/art.js';
 import dynasty, { dynastyCount } from './views/dynasty.js';
+import life, { lifeCount } from './views/lifeadmin.js';
 
-const ROUTES = { dashboard, ideas, commerce, procure, ventures, engine, art, wiki, claude, finance, treasury, property, investments, legal, dynasty, math: mathlab, settings };
+const ROUTES = { dashboard, ideas, commerce, procure, ventures, engine, art, wiki, claude, finance, treasury, property, investments, legal, dynasty, life, math: mathlab, settings };
 const NAV = [
   ['Command', [['dashboard', 'Command Centre', 'dashboard']]],
   ['Build', [['ideas', 'Idea Scout', 'bulb'], ['ventures', 'Venture Engine', 'ventures'], ['commerce', 'Commerce Lab', 'cart'], ['procure', 'Procurement', 'box'], ['engine', 'Nature Farm', 'tower'], ['art', 'Art Studio', 'spark'], ['wiki', 'Knowledge Wiki', 'wiki'], ['claude', 'Claude Desk', 'claude']]],
-  ['Wealth', [['treasury', 'Treasury', 'treasury'], ['investments', 'Investments', 'investments'], ['property', 'Property', 'property'], ['finance', 'Accounting', 'finance'], ['dynasty', 'Dynasty', 'crown']]],
+  ['Wealth', [['treasury', 'Treasury', 'treasury'], ['life', 'Life Admin', 'file'], ['investments', 'Investments', 'investments'], ['property', 'Property', 'property'], ['finance', 'Accounting', 'finance'], ['dynasty', 'Dynasty', 'crown']]],
   ['Govern', [['legal', 'Legal & Entities', 'legal'], ['math', 'Mastermind Lab', 'math']]],
 ];
 
@@ -44,7 +45,7 @@ function parseHash() {
 
 function renderNav(active) {
   const s = store.get();
-  const counts = { procure: procureCount(s), dynasty: dynastyCount(s), ideas: s.ideas.filter((i) => i.status === 'new' && i.source === 'claude').length, ventures: s.ventures.filter((v) => !['Parked'].includes(v.stage)).length, claude: s.queue.filter((q) => ['queued', 'proposed', 'in-progress'].includes(q.status)).length };
+  const counts = { procure: procureCount(s), dynasty: dynastyCount(s), life: lifeCount(s), ideas: s.ideas.filter((i) => i.status === 'new' && i.source === 'claude').length, ventures: s.ventures.filter((v) => !['Parked'].includes(v.stage)).length, claude: s.queue.filter((q) => ['queued', 'proposed', 'in-progress'].includes(q.status)).length };
   $nav.innerHTML = `
     <div class="brand"><div class="mark">DC</div><div><div class="name">${esc(s.settings.empire)} OS</div><div class="sub">Wealth · Trust · Legacy</div></div></div>
     ${NAV.map(([group, items]) => `<div class="nav-group">${group}</div>${items.map(([k, label, ic]) => `

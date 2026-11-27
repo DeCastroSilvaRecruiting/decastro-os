@@ -2,6 +2,7 @@
 import * as store from './store.js';
 import { uid, openForm } from './ui.js';
 import { POLICY_KINDS, POLICY_STATUS, GOV_KINDS } from './dynasty.js';
+import { DOC_CATEGORIES, SPEND_CATEGORIES as SPEND_CATS, INCOME_CATEGORIES as INCOME_CATS } from './lifeadmin.js';
 
 const ccys = () => store.currencies();
 const entities = () => store.get().entities.map((e) => e.name);
@@ -23,7 +24,11 @@ export const SCHEMAS = {
     { k: 'kind', label: 'Kind', type: 'select', options: [{ v: 'asset', l: 'Asset' }, { v: 'liability', l: 'Liability' }] },
     { k: 'category', label: 'Category', type: 'select', options: ['Vehicle', 'Valuables', 'Receivable', 'Business stake', 'Credit card', 'Personal loan', 'Car loan', 'Other'] },
     { k: 'ccy', label: 'Currency', type: 'select', options: ccys },
-    { k: 'value', label: 'Value / balance owed', type: 'number', required: true },
+    { k: 'value', label: 'Value / balance owed', type: 'number', required: true, hint: 'For a depreciating asset, tick "value from depreciation" below and this updates itself' },
+    { k: 'cost', label: 'Purchase price (assets)', type: 'number' },
+    { k: 'purchased', label: 'Purchase date', type: 'date' },
+    { k: 'deprRate', label: 'Depreciation % a year', type: 'number', hint: 'Reducing balance. Cars often lose 15 to 20% a year; check resale listings for your model' },
+    { k: 'autoValue', label: 'Value', type: 'checkbox', text: 'Use the depreciated value on the balance sheet' },
     { k: 'notes', label: 'Notes', type: 'textarea' },
   ] },
   recurring: { title: 'Recurring cash flow', fields: [
@@ -32,9 +37,11 @@ export const SCHEMAS = {
     { k: 'amount', label: 'Amount', type: 'number', required: true },
     { k: 'ccy', label: 'Currency', type: 'select', options: ccys },
     { k: 'frequency', label: 'Frequency', type: 'select', options: ['Monthly', 'Weekly', 'Quarterly', 'Annual', 'One-off'] },
-    { k: 'category', label: 'Category', type: 'select', options: ['Salary', 'Business', 'Rental', 'Dividends', 'Housing', 'Living', 'Debt service', 'Education', 'Insurance', 'Investing', 'Other'] },
+    { k: 'category', label: 'Category', type: 'select', options: ['Salary', 'Business', 'Rental', 'Dividends', 'Housing', 'Living', 'Subscription', 'Debt service', 'Education', 'Insurance', 'Investing', 'Other'] },
     { k: 'start', label: 'Start (or the date for one-offs)', type: 'date' },
     { k: 'end', label: 'End', type: 'date' },
+    { k: 'renews', label: 'Next renewal / billing date', type: 'date', hint: 'Subscriptions: used for renewal reminders' },
+    { k: 'match', label: 'Bank statement keyword', placeholder: 'netflix', hint: 'Matches imported transactions so price changes are spotted' },
   ] },
   properties: { title: 'Property', fields: [
     { k: 'name', label: 'Name', required: true, placeholder: 'Marina 2BR' },
@@ -97,6 +104,30 @@ export const SCHEMAS = {
     { k: 'recurrence', label: 'Recurrence', type: 'select', options: ['One-off', 'Monthly', 'Quarterly', 'Annual'] },
     { k: 'status', label: 'Status', type: 'select', options: ['Open', 'In progress', 'Done'] },
     { k: 'notes', label: 'Notes / authority / adviser', type: 'textarea' },
+  ] },
+  documents: { title: 'Document', fields: [
+    { k: 'title', label: 'Document', required: true, placeholder: 'Passport, Emirates ID, car registration…' },
+    { k: 'category', label: 'Category', type: 'select', options: DOC_CATEGORIES },
+    { k: 'country', label: 'Country', placeholder: 'UAE' },
+    { k: 'holder', label: 'Whose', placeholder: 'Name' },
+    { k: 'issuer', label: 'Issuer', placeholder: 'Authority, insurer, employer…' },
+    { k: 'ref4', label: 'Reference (last 4 only)', placeholder: '1234', hint: 'Never store a full passport, ID or account number here' },
+    { k: 'issued', label: 'Issued', type: 'date' },
+    { k: 'expiry', label: 'Expires', type: 'date' },
+    { k: 'lead', label: 'Start renewing (days before)', type: 'number', hint: 'Leave blank for the category default' },
+    { k: 'tracked', label: 'Renewal', type: 'checkbox', text: 'Track renewals for this document', default: true },
+    { k: 'stale', label: 'Check', type: 'checkbox', text: 'May be out of date (superseded or tied to an old sponsor)' },
+    { k: 'location', label: 'Where the file lives', full: true, placeholder: 'OneDrive › Personal Documents › …', hint: 'A folder path or link. The scan stays in your own storage, never in the app' },
+    { k: 'status', label: 'Status', type: 'select', options: ['Current', 'Renewing', 'Archived'] },
+    { k: 'notes', label: 'Notes', type: 'textarea' },
+  ] },
+  transactions: { title: 'Transaction', fields: [
+    { k: 'date', label: 'Date', type: 'date', required: true },
+    { k: 'description', label: 'Description', required: true },
+    { k: 'amount', label: 'Amount (negative = spending)', type: 'number', required: true },
+    { k: 'ccy', label: 'Currency', type: 'select', options: ccys },
+    { k: 'account', label: 'Account' },
+    { k: 'category', label: 'Category', type: 'select', options: () => [...new Set([...SPEND_CATS, ...INCOME_CATS])] },
   ] },
   family: { title: 'Family member', fields: [
     { k: 'name', label: 'Name', required: true },
