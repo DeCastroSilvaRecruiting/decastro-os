@@ -629,6 +629,8 @@ def world_and_render():
     except Exception:
         pass
     nt = world.node_tree
+    if nt is None:
+        raise RuntimeError("the world has no shader nodes; sky not set")
     bg = next((n for n in nt.nodes if n.type == "BACKGROUND"), None) or nt.nodes.new("ShaderNodeBackground")
     out = next((n for n in nt.nodes if n.type == "OUTPUT_WORLD"), None) or nt.nodes.new("ShaderNodeOutputWorld")
     if not bg.outputs[0].links:
@@ -668,9 +670,11 @@ def world_and_render():
 
 def camera(name, loc, target, lens=35, art=None):
     cam = bpy.data.objects.get(name)
-    if not cam:
+    if not cam or cam.type != "CAMERA":
         cam = bpy.data.objects.new(name, bpy.data.cameras.new(name))
-        (art or bpy.context.scene.collection).objects.link(cam)
+    target = art or bpy.context.scene.collection
+    if cam.name not in target.objects:
+        target.objects.link(cam)
     cam[TAG] = 1
     cam.data.lens = lens
     cam.data.clip_end = 2000
@@ -727,10 +731,13 @@ def build(report=print):
         *build_buildings(models, layout, rnd),
         build_dam(models, rnd),
     ]
-    build_roads(render)
-    world_and_render()
     cams = build_cameras(layout)
     bpy.context.scene.camera = cams[0]
+    for step in (lambda: build_roads(render), world_and_render):
+        try:
+            step()
+        except Exception as e:  # sky, lighting and roads are extras: never lose the models or cameras over them
+            report(f"Skipped part of the render setup: {e}")
     tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in made)
     report(f"Franschhoek estate built: {len(made)} models (~{tris:,} triangles for the app), {len(cams)} art cameras. Look through title.png (Numpad 0), then Render or Export.")
     return made

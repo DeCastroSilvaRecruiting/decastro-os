@@ -14,7 +14,7 @@
 bl_info = {
     "name": "De Castro OS Bridge",
     "author": "De Castro OS",
-    "version": (1, 1, 0),
+    "version": (1, 1, 1),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > De Castro OS",
     "description": "Export models and render art for the De Castro OS app world, and publish them to GitHub",
@@ -282,11 +282,16 @@ def export_models(report=print):
 def render_art(only=None, report=print):
     col = bpy.data.collections.get(ART)
     slots = {s["file"]: s for s in art_slots()}
-    cams = [o for o in (col.all_objects if col else []) if o.type == "CAMERA" and o.name.split(".")[0] in slots]
+    # Any camera named like an image file renders; known slots use their size, others a banner (portraits square).
+    for o in (col.all_objects if col else []):
+        f = o.name.split(".png")[0] + ".png" if ".png" in o.name else None
+        if o.type == "CAMERA" and f and f not in slots:
+            slots[f] = {"file": f, "size": "1024x1024" if f in ("matthew.png", "lizzie.png") else "1536x640"}
+    cams = [o for o in (col.all_objects if col else []) if o.type == "CAMERA" and (o.name.split(".png")[0] + ".png") in slots]
     if only:
-        cams = [c for c in cams if c.name.split(".")[0] == only]
+        cams = [c for c in cams if c.name.split(".png")[0] + ".png" == only]
     if not cams:
-        report(f"No cameras in '{ART}' named after an art slot (e.g. title.png)")
+        report(f"No cameras in the '{ART}' collection. Run Build Franschhoek estate, or Add art camera, first")
         return []
     scene = bpy.context.scene
     base = out_dir()
@@ -298,7 +303,7 @@ def render_art(only=None, report=print):
         scene.render.image_settings.file_format = "PNG"
         scene.render.resolution_percentage = 100
         for cam in cams:
-            f = cam.name.split(".")[0]
+            f = cam.name.split(".png")[0] + ".png"
             w, h = (int(x) for x in slots[f]["size"].lower().split("x"))
             scene.camera = cam
             scene.render.resolution_x, scene.render.resolution_y = w, h

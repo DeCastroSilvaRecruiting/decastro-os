@@ -1,7 +1,7 @@
-schema_version = "1.1.0"
+schema_version = "1.1.1"
 
 id = "decastro_bridge"
-version = "1.1.0"
+version = "1.1.1"
 name = "De Castro OS Bridge"
 tagline = "Export models and render art for the De Castro OS world"
 maintainer = "De Castro OS"
