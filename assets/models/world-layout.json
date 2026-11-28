@@ -1,0 +1,179 @@
+{
+  "version": 1,
+  "units": "metres (1 app unit = 1 Blender metre); app Y-up = Blender Z-up",
+  "origin": "farmhouse at 0,0,0",
+  "islandDistance": 21,
+  "bridgeEnd": 17.049999999999997,
+  "markers": [
+    {
+      "name": "stage-Idea",
+      "label": "Seed beds (Idea)",
+      "pos": [
+        -2,
+        0.25,
+        -2
+      ],
+      "kind": "stage"
+    },
+    {
+      "name": "stage-Validate",
+      "label": "Nursery (Validate)",
+      "pos": [
+        0,
+        0.25,
+        -2
+      ],
+      "kind": "stage"
+    },
+    {
+      "name": "stage-Plan",
+      "label": "Young orchard (Plan)",
+      "pos": [
+        2,
+        0.25,
+        -2
+      ],
+      "kind": "stage"
+    },
+    {
+      "name": "stage-Build",
+      "label": "Growing rows (Build)",
+      "pos": [
+        -2,
+        0.25,
+        0
+      ],
+      "kind": "stage"
+    },
+    {
+      "name": "stage-Launch",
+      "label": "First harvest (Launch)",
+      "pos": [
+        0,
+        0.25,
+        0
+      ],
+      "kind": "stage"
+    },
+    {
+      "name": "stage-Scale",
+      "label": "Mature orchard (Scale)",
+      "pos": [
+        2,
+        0.25,
+        0
+      ],
+      "kind": "stage"
+    },
+    {
+      "name": "vault",
+      "label": "Seed store / vault",
+      "pos": [
+        3.8,
+        0.45,
+        0
+      ],
+      "kind": "building"
+    },
+    {
+      "name": "module-wiki",
+      "label": "Knowledge Wiki",
+      "pos": [
+        1.95,
+        0,
+        5.356
+      ],
+      "kind": "module"
+    },
+    {
+      "name": "module-claude",
+      "label": "Claude Desk",
+      "pos": [
+        -1.129,
+        0,
+        5.587
+      ],
+      "kind": "module"
+    },
+    {
+      "name": "module-math",
+      "label": "Mastermind Lab",
+      "pos": [
+        -3.877,
+        0,
+        4.178
+      ],
+      "kind": "module"
+    },
+    {
+      "name": "module-legal",
+      "label": "Legal & Entities",
+      "pos": [
+        -5.487,
+        0,
+        1.544
+      ],
+      "kind": "module"
+    },
+    {
+      "name": "module-treasury",
+      "label": "Treasury",
+      "pos": [
+        -5.487,
+        0,
+        -1.544
+      ],
+      "kind": "module"
+    },
+    {
+      "name": "module-finance",
+      "label": "Accounting",
+      "pos": [
+        -3.877,
+        0,
+        -4.178
+      ],
+      "kind": "module"
+    },
+    {
+      "name": "module-investments",
+      "label": "Investments",
+      "pos": [
+        -1.129,
+        0,
+        -5.587
+      ],
+      "kind": "module"
+    },
+    {
+      "name": "module-property",
+      "label": "Property",
+      "pos": [
+        1.95,
+        0,
+        -5.356
+      ],
+      "kind": "module"
+    },
+    {
+      "name": "module-procure",
+      "label": "Procurement Yard",
+      "pos": [
+        -3.405,
+        0,
+        6.683
+      ],
+      "kind": "module"
+    },
+    {
+      "name": "module-commerce",
+      "label": "Commerce Hub",
+      "pos": [
+        -3.405,
+        0,
+        -6.683
+      ],
+      "kind": "module"
+    }
+  ]
+}

@@ -62,6 +62,7 @@ function studioHTML() {
       <li style="margin-bottom:6px">Tap <b>Upload</b> on the slot and choose the image. It is resized and committed to your site for you.</li>
       <li>The site republishes in a few minutes; the art then appears in the Tower and the game.</li></ol>
       <p class="small muted" style="margin:10px 0 0">This uses your normal ChatGPT plan, no API credits. Your photos stay in ChatGPT: only the finished artwork is uploaded, and the site repository is public.</p></div></div>` : '<div class="callout green mt">Every slot has your own art. New slots will appear here as the world grows.</div>'}
+    <div class="callout small mt">Making art in Blender? The <a href="https://github.com/DeCastroSilvaRecruiting/decastro-os/tree/main/blender" target="_blank" rel="noopener">De Castro OS Bridge add-on</a> renders each slot at the right size and publishes it here, and exports 3D models into the farm world.</div>
     <h2 class="mt" style="font-size:18px">All slots</h2>
     <div class="grid g3">${queue.map((s) => card(s)).join('')}</div>`;
 }

@@ -14,6 +14,7 @@ import { RUBRIC } from '../seed.js';
 import { FLOW, STAGE_INFO, readiness, nextStage, prevStage } from '../gates.js';
 import { Renderer, skyAt, M, V, TAU, Mesh, box, hex, mt } from '../gl.js';
 import * as T from '../farm-scene.js';
+import { addModels } from '../models.js';
 import { ESTATE_TOUR } from '../farm-tour.js';
 import { game, LEVELS } from '../empire-game.js';
 import { fxWarning, procureAlerts } from '../procure-data.js';
@@ -138,6 +139,8 @@ function start(canvas, overlay, panel) {
   const ambient=T.buildAmbient(R),motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
   // Farmhouse and its ground-level entrance are part of the farm scene.
   const slots = T.buildDistricts(R, store.get()); GW.setIslands(slots);
+  // Blender models (assets/models/manifest.json) load in the background and join the world when ready.
+  addModels(R).then((rep) => { window.__dcModels = rep; rep.filter((x) => !x.ok).forEach((x) => console.warn(`Model ${x.name} did not load: ${x.error}`)); });
   ensureChars();
   const avs = { matthew: addAvatar(R, avatarCfg('matthew'), 'avatar'), lizzie: addAvatar(R, avatarCfg('lizzie'), 'avatar') };
   const studioMesh=new Mesh();box(studioMesh,[0,-.01,0],12,.02,12,0,{col:hex('#c5bfaf'),mat:mt(.94,0,0,18)});

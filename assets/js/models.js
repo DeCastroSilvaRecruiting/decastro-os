@@ -1,0 +1,169 @@
+// models.js — the Blender bridge, app side.
+// Loads .glb files exported from Blender (via blender/decastro_bridge.py) into the custom WebGL renderer.
+// assets/models/manifest.json lists each model and where it sits in the world:
+//   { "version": 1, "models": [ { "name": "farmhouse", "file": "farmhouse.glb", "pos": [x,y,z], "rotY": deg, "scale": 1,
+//       "pass": "opaque" | "glass", "shadow": true, "hide": false } ] }
+// Positions are app world units (1 unit = 1 Blender metre; Blender's Z-up is converted to the app's Y-up on export).
+// Colours come from each material's base colour, vertex colours, or the base-colour texture sampled per vertex,
+// so models keep the app's flat-shaded, painted look. Roughness, metallic and emission carry over.
+import { Mesh, mt } from './gl.js';
+
+const toSRGB = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+const COMP = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
+const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+const NORM = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
+
+/** Parse a GLB container → { json, bin }. */
+export function parseGLB(buf) {
+  const dv = new DataView(buf);
+  if (dv.getUint32(0, true) !== 0x46546c67) throw new Error('Not a .glb file');
+  let off = 12, json = null, bin = null;
+  while (off < dv.byteLength) {
+    const len = dv.getUint32(off, true), type = dv.getUint32(off + 4, true);
+    const chunk = buf.slice(off + 8, off + 8 + len);
+    if (type === 0x4e4f534a) json = JSON.parse(new TextDecoder().decode(chunk));
+    else if (type === 0x004e4942) bin = chunk;
+    off += 8 + len;
+  }
+  if (!json) throw new Error('GLB has no JSON chunk');
+  return { json, bin };
+}
+
+function accessor(g, i) {
+  const a = g.json.accessors[i], bv = g.json.bufferViews[a.bufferView ?? -1];
+  const n = SIZE[a.type], T = COMP[a.componentType];
+  const out = new Float32Array(a.count * n);
+  if (!bv) return out; // sparse/empty accessors read as zeros
+  const stride = bv.byteStride || n * T.BYTES_PER_ELEMENT, base = (bv.byteOffset || 0) + (a.byteOffset || 0);
+  const dv = new DataView(g.bin), get = { 5120: 'getInt8', 5121: 'getUint8', 5122: 'getInt16', 5123: 'getUint16', 5125: 'getUint32', 5126: 'getFloat32' }[a.componentType];
+  const norm = a.normalized ? NORM[a.componentType] : 0;
+  for (let k = 0; k < a.count; k++) for (let j = 0; j < n; j++) {
+    let v = dv[get](base + k * stride + j * T.BYTES_PER_ELEMENT, true);
+    if (norm) v = Math.max(v / norm, -1);
+    out[k * n + j] = v;
+  }
+  return out;
+}
+
+// ---- 4x4 column-major maths for node transforms
+const I4 = () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+function mul(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
+function trs(t = [0, 0, 0], q = [0, 0, 0, 1], s = [1, 1, 1]) {
+  const [x, y, z, w] = q, xx = x * x, yy = y * y, zz = z * z, xy = x * y, xz = x * z, yz = y * z, wx = w * x, wy = w * y, wz = w * z;
+  return [(1 - 2 * (yy + zz)) * s[0], 2 * (xy + wz) * s[0], 2 * (xz - wy) * s[0], 0, 2 * (xy - wz) * s[1], (1 - 2 * (xx + zz)) * s[1], 2 * (yz + wx) * s[1], 0, 2 * (xz + wy) * s[2], 2 * (yz - wx) * s[2], (1 - 2 * (xx + yy)) * s[2], 0, t[0], t[1], t[2], 1];
+}
+const nodeMatrix = (n) => (n.matrix ? n.matrix.slice() : trs(n.translation, n.rotation, n.scale));
+const xp = (m, p) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
+function xn(m, n) { // normal: inverse-transpose of the 3x3 (via cofactors), then normalise
+  const a = m[0], b = m[1], c = m[2], d = m[4], e = m[5], f = m[6], g = m[8], h = m[9], i = m[10];
+  const r = [(e * i - f * h) * n[0] + (c * h - b * i) * n[1] + (b * f - c * e) * n[2], (f * g - d * i) * n[0] + (a * i - c * g) * n[1] + (c * d - a * f) * n[2], (d * h - e * g) * n[0] + (b * g - a * h) * n[1] + (a * e - b * d) * n[2]];
+  const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  const L = Math.hypot(...r) || 1, sg = det < 0 ? -1 : 1; return [(r[0] / L) * sg, (r[1] / L) * sg, (r[2] / L) * sg];
+}
+
+/** Decode the base-colour textures of a glTF into pixel samplers (sRGB 0..1). Browser only. */
+async function textureSamplers(g) {
+  const out = {};
+  if (typeof createImageBitmap === 'undefined' || !g.json.textures) return out;
+  await Promise.all(g.json.textures.map(async (t, ti) => {
+    const im = g.json.images?.[t.source]; if (!im || im.bufferView == null) return;
+    const bv = g.json.bufferViews[im.bufferView];
+    try {
+      const bmp = await createImageBitmap(new Blob([g.bin.slice(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength)], { type: im.mimeType || 'image/png' }));
+      const W = Math.min(bmp.width, 1024), H = Math.min(bmp.height, 1024);
+      const cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d'); cx.drawImage(bmp, 0, 0, W, H);
+      const px = cx.getImageData(0, 0, W, H).data;
+      out[ti] = (u, v) => { const x = Math.min(W - 1, Math.max(0, Math.floor((((u % 1) + 1) % 1) * W))), y = Math.min(H - 1, Math.max(0, Math.floor((((v % 1) + 1) % 1) * H))); const k = (y * W + x) * 4; return [px[k] / 255, px[k + 1] / 255, px[k + 2] / 255, px[k + 3] / 255]; };
+    } catch { /* keep the flat base colour */ }
+  }));
+  return out;
+}
+
+/** glTF → app Mesh (one mesh per pass). Returns { opaque: Mesh, glass: Mesh, bounds }. */
+export async function gltfToMeshes(g, { extraMatrix = I4() } = {}) {
+  const samplers = await textureSamplers(g);
+  const opaque = new Mesh(), glass = new Mesh();
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const scene = g.json.scenes?.[g.json.scene ?? 0] || { nodes: (g.json.nodes || []).map((_, i) => i) };
+  const visit = (ni, parent) => {
+    const n = g.json.nodes[ni], m = mul(parent, nodeMatrix(n));
+    if (n.mesh != null) for (const p of g.json.meshes[n.mesh].primitives) addPrimitive(p, m);
+    for (const c of n.children || []) visit(c, m);
+  };
+  const addPrimitive = (p, m) => {
+    if (p.mode != null && p.mode !== 4) return; // triangles only
+    const mat = p.material != null ? g.json.materials[p.material] : {};
+    const pbr = mat.pbrMetallicRoughness || {};
+    const bc = pbr.baseColorFactor || [1, 1, 1, 1];
+    const emis = mat.emissiveFactor ? Math.max(...mat.emissiveFactor) * (mat.extensions?.KHR_materials_emissive_strength?.emissive_strength || 1) : 0;
+    const rough = pbr.roughnessFactor ?? 1, metal = pbr.metallicFactor ?? (pbr.roughnessFactor === undefined ? 0 : 1);
+    const blend = mat.alphaMode === 'BLEND' || bc[3] < 0.99;
+    const target = blend ? glass : opaque;
+    const pos = accessor(g, p.attributes.POSITION), count = pos.length / 3;
+    const nor = p.attributes.NORMAL != null ? accessor(g, p.attributes.NORMAL) : null;
+    const uv = p.attributes.TEXCOORD_0 != null ? accessor(g, p.attributes.TEXCOORD_0) : null;
+    const colA = p.attributes.COLOR_0 != null ? g.json.accessors[p.attributes.COLOR_0] : null, col = colA ? accessor(g, p.attributes.COLOR_0) : null, cn = colA ? SIZE[colA.type] : 0;
+    const tex = pbr.baseColorTexture ? samplers[pbr.baseColorTexture.index] : null;
+    const idx = p.indices != null ? accessor(g, p.indices) : Float32Array.from({ length: count }, (_, i) => i);
+    const matv = mt(Math.min(1, Math.max(0.04, rough)), Math.min(1, metal), Math.min(1.5, emis), 0);
+    const base = target.n, flat = !nor;
+    const P = (k) => xp(m, [pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]]);
+    const colour = (k) => {
+      let c = [bc[0], bc[1], bc[2], bc[3]].map((x, i) => (i < 3 ? toSRGB(x) : x));
+      if (col) c = c.map((x, i) => (i < 3 ? x * toSRGB(col[k * cn + i]) : cn === 4 ? x * col[k * cn + 3] : x));
+      if (tex && uv) { const t = tex(uv[k * 2], uv[k * 2 + 1]); c = [c[0] * t[0], c[1] * t[1], c[2] * t[2], c[3] * t[3]]; }
+      return c;
+    };
+    if (flat) { // no normals: emit one face normal per triangle
+      for (let t = 0; t < idx.length; t += 3) {
+        const a = P(idx[t]), b = P(idx[t + 1]), c = P(idx[t + 2]);
+        const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let nn = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const L = Math.hypot(...nn) || 1; nn = nn.map((x) => x / L);
+        const ids = [idx[t], idx[t + 1], idx[t + 2]].map((k, j) => target.vert([a, b, c][j], nn, colour(k), matv, uv ? [uv[k * 2], uv[k * 2 + 1]] : [0, 0]));
+        target.tri(...ids); [a, b, c].forEach((q) => q.forEach((x, i) => { min[i] = Math.min(min[i], x); max[i] = Math.max(max[i], x); }));
+      }
+      return;
+    }
+    for (let k = 0; k < count; k++) {
+      const q = P(k); q.forEach((x, i) => { min[i] = Math.min(min[i], x); max[i] = Math.max(max[i], x); });
+      target.vert(q, xn(m, [nor[k * 3], nor[k * 3 + 1], nor[k * 3 + 2]]), colour(k), matv, uv ? [uv[k * 2], uv[k * 2 + 1]] : [0, 0]);
+    }
+    for (let t = 0; t < idx.length; t += 3) target.tri(base + idx[t], base + idx[t + 1], base + idx[t + 2]);
+  };
+  for (const ni of scene.nodes || []) visit(ni, extraMatrix);
+  return { opaque, glass, bounds: { min, max } };
+}
+
+/** Placement from a manifest entry: translate · rotateY(deg) · uniform scale. */
+export function placement(e) {
+  const a = ((e.rotY || 0) * Math.PI) / 180, s = e.scale ?? 1, c = Math.cos(a) * s, n = Math.sin(a) * s, p = e.pos || [0, 0, 0];
+  return [c, 0, -n, 0, 0, s, 0, 0, n, 0, c, 0, p[0], p[1], p[2], 1];
+}
+
+let manifestCache = null;
+export async function loadManifest(bust = false) {
+  if (manifestCache && !bust) return manifestCache;
+  try { const r = await fetch(`assets/models/manifest.json${bust ? `?t=${Date.now()}` : ''}`, { cache: bust ? 'no-store' : 'default' }); manifestCache = r.ok ? await r.json() : { models: [] }; }
+  catch { manifestCache = { models: [] }; }
+  return manifestCache;
+}
+
+/** Add every manifest model to the renderer under the tag "model". Returns a report per model. Never throws. */
+export async function addModels(R, { bust = false } = {}) {
+  const man = await loadManifest(bust), report = [];
+  R.removeTag('model');
+  for (const e of man.models || []) {
+    if (e.hide) { report.push({ name: e.name, ok: true, hidden: true }); continue; }
+    try {
+      const r = await fetch(`assets/models/${e.file}${bust ? `?t=${Date.now()}` : ''}`, { cache: bust ? 'no-store' : 'default' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const g = parseGLB(await r.arrayBuffer());
+      const { opaque, glass, bounds } = await gltfToMeshes(g, { extraMatrix: placement(e) });
+      const center = bounds.min.map((v, i) => (v + bounds.max[i]) / 2);
+      R.addGroup(opaque, { pass: e.pass || 'opaque', shadow: e.shadow !== false, tag: 'model', center });
+      if (!glass.empty) R.addGroup(glass, { pass: 'glass', tag: 'model', center });
+      report.push({ name: e.name, ok: true, verts: opaque.n + glass.n, bounds });
+    } catch (err) { report.push({ name: e.name, ok: false, error: String(err.message || err) }); }
+  }
+  return report;
+}

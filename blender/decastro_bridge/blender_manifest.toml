@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+
+id = "decastro_bridge"
+version = "1.0.0"
+name = "De Castro OS Bridge"
+tagline = "Export models and render art for the De Castro OS world"
+maintainer = "De Castro OS"
+type = "add-on"
+website = "https://github.com/DeCastroSilvaRecruiting/decastro-os/tree/main/blender"
+tags = ["Import-Export", "Render"]
+blender_version_min = "4.2.0"
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Write models and renders into your De Castro OS project folder"
+network = "Read the world layout from the live app and upload to GitHub with your token"
