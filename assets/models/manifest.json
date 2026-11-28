@@ -1,1 +1,222 @@
-{ "version": 1, "models": [] }
+{
+ "version": 1,
+ "models": [
+  {
+   "name": "valley-terrain",
+   "file": "valley-terrain.glb",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rotY": 0.0,
+   "scale": 1,
+   "shadow": false,
+   "hides": [
+    "terrain",
+    "hills"
+   ]
+  },
+  {
+   "name": "vineyards",
+   "file": "vineyards.glb",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rotY": 0.0,
+   "scale": 1,
+   "shadow": true,
+   "hides": [
+    "planting"
+   ]
+  },
+  {
+   "name": "oak-trees",
+   "file": "oak-trees.glb",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "rotY": 0.0,
+   "scale": 1,
+   "shadow": true,
+   "hides": [
+    "planting"
+   ]
+  },
+  {
+   "name": "manor",
+   "file": "manor.glb",
+   "pos": [
+    0.0,
+    0.0,
+    2.55
+   ],
+   "rotY": 0.0,
+   "scale": 1,
+   "shadow": true,
+   "replaces": "vault"
+  },
+  {
+   "name": "wine-cellar",
+   "file": "wine-cellar.glb",
+   "pos": [
+    3.8,
+    0.0,
+    -0.0
+   ],
+   "rotY": 0.0,
+   "scale": 1,
+   "shadow": true,
+   "replaces": "vault"
+  },
+  {
+   "name": "module-wiki",
+   "file": "module-wiki.glb",
+   "pos": [
+    1.95,
+    0.0,
+    5.356
+   ],
+   "rotY": 20.0,
+   "scale": 1,
+   "shadow": true,
+   "replaces": "module-wiki"
+  },
+  {
+   "name": "module-claude",
+   "file": "module-claude.glb",
+   "pos": [
+    -1.129,
+    0.0,
+    5.587
+   ],
+   "rotY": -11.43,
+   "scale": 1,
+   "shadow": true,
+   "replaces": "module-claude"
+  },
+  {
+   "name": "module-math",
+   "file": "module-math.glb",
+   "pos": [
+    -3.877,
+    0.0,
+    4.178
+   ],
+   "rotY": -42.86,
+   "scale": 1,
+   "shadow": true,
+   "replaces": "module-math"
+  },
+  {
+   "name": "module-legal",
+   "file": "module-legal.glb",
+   "pos": [
+    -5.487,
+    0.0,
+    1.544
+   ],
+   "rotY": -74.28,
+   "scale": 1,
+   "shadow": true,
+   "replaces": "module-legal"
+  },
+  {
+   "name": "module-treasury",
+   "file": "module-treasury.glb",
+   "pos": [
+    -5.487,
+    0.0,
+    -1.544
+   ],
+   "rotY": -105.72,
+   "scale": 1,
+   "shadow": true,
+   "replaces": "module-treasury"
+  },
+  {
+   "name": "module-finance",
+   "file": "module-finance.glb",
+   "pos": [
+    -3.877,
+    0.0,
+    -4.178
+   ],
+   "rotY": -137.14,
+   "scale": 1,
+   "shadow": true,
+   "replaces": "module-finance"
+  },
+  {
+   "name": "module-investments",
+   "file": "module-investments.glb",
+   "pos": [
+    -1.129,
+    0.0,
+    -5.587
+   ],
+   "rotY": -168.57,
+   "scale": 1,
+   "shadow": true,
+   "replaces": "module-investments"
+  },
+  {
+   "name": "module-property",
+   "file": "module-property.glb",
+   "pos": [
+    1.95,
+    0.0,
+    -5.356
+   ],
+   "rotY": 160.0,
+   "scale": 1,
+   "shadow": true,
+   "replaces": "module-property"
+  },
+  {
+   "name": "module-procure",
+   "file": "module-procure.glb",
+   "pos": [
+    -3.405,
+    0.0,
+    6.683
+   ],
+   "rotY": 153.0,
+   "scale": 1,
+   "shadow": true,
+   "replaces": "module-procure"
+  },
+  {
+   "name": "module-commerce",
+   "file": "module-commerce.glb",
+   "pos": [
+    -3.405,
+    0.0,
+    -6.683
+   ],
+   "rotY": 27.0,
+   "scale": 1,
+   "shadow": true,
+   "replaces": "module-commerce"
+  },
+  {
+   "name": "farm-dam",
+   "file": "farm-dam.glb",
+   "pos": [
+    -10.0,
+    0.0,
+    3.5
+   ],
+   "rotY": 0.0,
+   "scale": 1,
+   "shadow": true,
+   "hides": [
+    "pond"
+   ]
+  }
+ ]
+}

@@ -1,7 +1,12 @@
 {
   "version": 1,
   "units": "metres (1 app unit = 1 Blender metre); app Y-up = Blender Z-up",
-  "origin": "farmhouse at 0,0,0",
+  "origin": "estate centre at 0,0,0",
+  "rings": {
+    "modules": 5.7,
+    "lane": 7.62,
+    "operations": 7.5
+  },
   "islandDistance": 21,
   "bridgeEnd": 17.049999999999997,
   "markers": [
@@ -83,7 +88,10 @@
         0,
         5.356
       ],
-      "kind": "module"
+      "kind": "module",
+      "group": "knowledge",
+      "deg": 70,
+      "turn": 0.3491
     },
     {
       "name": "module-claude",
@@ -93,7 +101,10 @@
         0,
         5.587
       ],
-      "kind": "module"
+      "kind": "module",
+      "group": "knowledge",
+      "deg": 101.42857142857143,
+      "turn": -0.1995
     },
     {
       "name": "module-math",
@@ -103,7 +114,10 @@
         0,
         4.178
       ],
-      "kind": "module"
+      "kind": "module",
+      "group": "knowledge",
+      "deg": 132.85714285714286,
+      "turn": -0.748
     },
     {
       "name": "module-legal",
@@ -113,7 +127,10 @@
         0,
         1.544
       ],
-      "kind": "module"
+      "kind": "module",
+      "group": "governance",
+      "deg": 164.28571428571428,
+      "turn": -1.2965
     },
     {
       "name": "module-treasury",
@@ -123,7 +140,10 @@
         0,
         -1.544
       ],
-      "kind": "module"
+      "kind": "module",
+      "group": "capital",
+      "deg": 195.71428571428572,
+      "turn": -1.8451
     },
     {
       "name": "module-finance",
@@ -133,7 +153,10 @@
         0,
         -4.178
       ],
-      "kind": "module"
+      "kind": "module",
+      "group": "capital",
+      "deg": 227.14285714285714,
+      "turn": -2.3936
     },
     {
       "name": "module-investments",
@@ -143,7 +166,10 @@
         0,
         -5.587
       ],
-      "kind": "module"
+      "kind": "module",
+      "group": "capital",
+      "deg": 258.57142857142856,
+      "turn": -2.9421
     },
     {
       "name": "module-property",
@@ -153,7 +179,10 @@
         0,
         -5.356
       ],
-      "kind": "module"
+      "kind": "module",
+      "group": "capital",
+      "deg": 290,
+      "turn": 2.7925
     },
     {
       "name": "module-procure",
@@ -163,7 +192,10 @@
         0,
         6.683
       ],
-      "kind": "module"
+      "kind": "module",
+      "group": "operations",
+      "deg": 117,
+      "turn": 2.6704
     },
     {
       "name": "module-commerce",
@@ -173,7 +205,116 @@
         0,
         -6.683
       ],
-      "kind": "module"
+      "kind": "module",
+      "group": "operations",
+      "deg": 243,
+      "turn": 0.4712
+    },
+    {
+      "name": "farmhouse",
+      "label": "Farmhouse (front faces +z)",
+      "pos": [
+        0,
+        0,
+        2.55
+      ],
+      "kind": "building"
+    },
+    {
+      "name": "pond",
+      "label": "Pond",
+      "pos": [
+        -10,
+        0,
+        3.5
+      ],
+      "kind": "water",
+      "radii": [
+        2.5,
+        1.6
+      ]
+    },
+    {
+      "name": "greenhouse",
+      "label": "Greenhouse",
+      "pos": [
+        -3.8,
+        0,
+        2.4
+      ],
+      "kind": "building"
+    },
+    {
+      "name": "island-1",
+      "label": "Venture island 1",
+      "pos": [
+        -2.195,
+        0,
+        20.885
+      ],
+      "kind": "island",
+      "deg": 96,
+      "radius": 4.1
+    },
+    {
+      "name": "island-2",
+      "label": "Venture island 2",
+      "pos": [
+        -15.106,
+        0,
+        14.588
+      ],
+      "kind": "island",
+      "deg": 136,
+      "radius": 4.1
+    },
+    {
+      "name": "island-3",
+      "label": "Venture island 3",
+      "pos": [
+        -20.949,
+        0,
+        1.465
+      ],
+      "kind": "island",
+      "deg": 176,
+      "radius": 4.1
+    },
+    {
+      "name": "island-4",
+      "label": "Venture island 4",
+      "pos": [
+        -16.989,
+        0,
+        -12.343
+      ],
+      "kind": "island",
+      "deg": 216,
+      "radius": 4.1
+    },
+    {
+      "name": "island-5",
+      "label": "Venture island 5",
+      "pos": [
+        -5.08,
+        0,
+        -20.376
+      ],
+      "kind": "island",
+      "deg": 256,
+      "radius": 4.1
+    },
+    {
+      "name": "island-6",
+      "label": "Venture island 6",
+      "pos": [
+        7.867,
+        0,
+        -19.471
+      ],
+      "kind": "island",
+      "deg": 292,
+      "radius": 4.1
     }
   ]
 }

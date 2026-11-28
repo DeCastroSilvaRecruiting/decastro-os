@@ -650,7 +650,7 @@ export class Renderer {
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mesh.idx), gl.STATIC_DRAW);
     const S = 64; [[0, 3, 0], [1, 3, 12], [2, 4, 24], [3, 4, 40], [4, 2, 56]].forEach(([i, n, off]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, S, off); });
     gl.bindVertexArray(null);
-    const g = { vao, vb, ib, count: mesh.idx.length, pass: o.pass || 'opaque', shadow: !!o.shadow, center: o.center || [0, 3, 0], tag: o.tag || '', dim: 1, hl: 0, occ: 0, model: IDENT.slice() };
+    const g = { vao, vb, ib, count: mesh.idx.length, pass: o.pass || 'opaque', shadow: !!o.shadow, center: o.center || [0, 3, 0], tag: o.tag || '', part: o.part || '', hidden: !!(o.part && this.hiddenParts && this.hiddenParts.has(o.part)), dim: 1, hl: 0, occ: 0, model: IDENT.slice() };
     this.groups.push(g); return g;
   }
   removeTag(tag) { const gl = this.gl; this.groups = this.groups.filter((g) => { if (g.tag !== tag) return true; gl.deleteVertexArray(g.vao); gl.deleteBuffer(g.vb); gl.deleteBuffer(g.ib); return false; }); }
@@ -665,7 +665,7 @@ export class Renderer {
   /** frame: { view, proj, eye, t, env, sunTarget } */
   render(F) {
     const gl = this.gl, P = this.P, env = F.env;
-    const visible=g=>F.only?F.only.has(g):g.tag!=='studio';
+    const visible=g=>!g.hidden&&(F.only?F.only.has(g):g.tag!=='studio');
     const vp = M.mul(F.proj, F.view);
     // sun shadow matrix: ortho box around the model
     const sc = F.sunTarget || [0, 3, 0], sunEye = V.add(sc, V.mul(env.uSunDir, 40));

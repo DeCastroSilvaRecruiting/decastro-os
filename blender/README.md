@@ -30,6 +30,26 @@ Make the app world's imagery in Blender and publish it to the live app in one cl
 
 To take a model out, set `"hide": true` for it in `assets/models/manifest.json` (or delete its entry and file).
 
+## 3b. One click: the Franschhoek estate
+
+**Build Franschhoek estate** (De Castro OS tab) rebuilds the whole farm as a Cape Dutch wine estate in the Franschhoek valley, laid out on the app's real positions:
+
+| Model | What it is | In the app |
+|---|---|---|
+| `valley-terrain` | Flat valley floor, vineyard foothills, the mountain wall (highest to the south-east, open to the north-west) | replaces the ground and the hills |
+| `vineyards` | About 1,000 trellised rows on the valley slopes, clear of the islands and bridges | replaces the built-in planting |
+| `oak-trees` | Oak avenue to the front door, oaks round the werf, stone pines between the islands | replaces the built-in planting |
+| `manor` | Cape Dutch T-plan homestead: whitewash, thatch, holbol gables, green shutters, stoep | replaces the farmhouse |
+| `wine-cellar` | Gabled cellar at the seed store | joins the farmhouse |
+| `module-<workshop>` | A gabled cottage per workshop, a larger cellar for Procurement and Commerce | replaces each workshop building |
+| `farm-dam` | The pond as a farm dam with reeds | replaces the pond |
+
+In the app the replaced pieces are hidden and the new buildings take over their highlights, so the game still works. About 44,000 triangles in all.
+
+For renders only (not sent to the app): extra subdivision and displacement, fynbos bushes scattered over the slopes, gravel farm roads, Cycles with a physical sky and late-afternoon sun from the north-west, and cameras named for the art slots (`title.png`, `ws-hq.png`, `ws-<workshop>.png`). Press **Render + publish** for the art, **Export + publish** for the world.
+
+It is an artistic recreation: 1 Blender unit is about 10 real metres and the mountains are pulled in closer than in life. Run it again at any time; it removes its own previous build first. Your own objects are left alone.
+
 ## 4. Render art
 
 1. **Add art camera** and pick the slot. The camera is sized to the slot (banners 1536×640, portraits 1024×1024).
@@ -41,6 +61,7 @@ To take a model out, set `"hide": true` for it in `assets/models/manifest.json` 
 ```
 blender -b world.blend -P blender/render_cli.py -- --export --render --publish
 blender -b world.blend -P blender/render_cli.py -- --render --slot title.png
+blender -b -P blender/render_cli.py -- --franschhoek --export --render --publish
 ```
 
 ## 6. Let Claude build in your Blender (optional)

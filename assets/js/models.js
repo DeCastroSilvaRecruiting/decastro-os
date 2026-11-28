@@ -2,11 +2,15 @@
 // Loads .glb files exported from Blender (via blender/decastro_bridge.py) into the custom WebGL renderer.
 // assets/models/manifest.json lists each model and where it sits in the world:
 //   { "version": 1, "models": [ { "name": "farmhouse", "file": "farmhouse.glb", "pos": [x,y,z], "rotY": deg, "scale": 1,
-//       "pass": "opaque" | "glass", "shadow": true, "hide": false } ] }
+//       "pass": "opaque" | "glass", "shadow": true, "hide": false,
+//       "hides": ["terrain", "planting", "pond", "hills"],   built-in farm parts this model stands in for
+//       "replaces": "module-treasury" | "vault" | "stage-Idea" } ] }   a built-in building it replaces: the original is hidden
+//   and the model takes over its highlights, so it still lights up when selected.
 // Positions are app world units (1 unit = 1 Blender metre; Blender's Z-up is converted to the app's Y-up on export).
 // Colours come from each material's base colour, vertex colours, or the base-colour texture sampled per vertex,
 // so models keep the app's flat-shaded, painted look. Roughness, metallic and emission carry over.
 import { Mesh, mt } from './gl.js';
+import { FLOW } from './tower-scene.js';
 
 const toSRGB = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
 const COMP = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
@@ -148,10 +152,20 @@ export async function loadManifest(bust = false) {
   return manifestCache;
 }
 
+/** The built-in group list a "replaces" name points at (mutated in place so the scene's references stay valid). */
+function targetList(reg, name) {
+  if (!reg || !name) return null;
+  if (name === 'vault' || name === 'farmhouse') return reg.vault;
+  if (name.startsWith('module-')) return reg.modules?.[name.slice(7)] || null;
+  if (name.startsWith('stage-')) { const i = FLOW.indexOf(name.slice(6)); return i >= 0 ? reg.floors?.[i] : null; }
+  return null;
+}
+
 /** Add every manifest model to the renderer under the tag "model". Returns a report per model. Never throws. */
-export async function addModels(R, { bust = false } = {}) {
+export async function addModels(R, { bust = false, reg = null } = {}) {
   const man = await loadManifest(bust), report = [];
   R.removeTag('model');
+  const hides = new Set(), takeovers = [];
   for (const e of man.models || []) {
     if (e.hide) { report.push({ name: e.name, ok: true, hidden: true }); continue; }
     try {
@@ -160,10 +174,21 @@ export async function addModels(R, { bust = false } = {}) {
       const g = parseGLB(await r.arrayBuffer());
       const { opaque, glass, bounds } = await gltfToMeshes(g, { extraMatrix: placement(e) });
       const center = bounds.min.map((v, i) => (v + bounds.max[i]) / 2);
-      R.addGroup(opaque, { pass: e.pass || 'opaque', shadow: e.shadow !== false, tag: 'model', center });
-      if (!glass.empty) R.addGroup(glass, { pass: 'glass', tag: 'model', center });
+      const gs = [R.addGroup(opaque, { pass: e.pass || 'opaque', shadow: e.shadow !== false, tag: 'model', center })];
+      if (!glass.empty) gs.push(R.addGroup(glass, { pass: 'glass', tag: 'model', center }));
+      (e.hides || []).forEach((h) => hides.add(h));
+      if (e.replaces) takeovers.push({ name: e.replaces, groups: gs.filter(Boolean) });
       report.push({ name: e.name, ok: true, verts: opaque.n + glass.n, bounds });
     } catch (err) { report.push({ name: e.name, ok: false, error: String(err.message || err) }); }
+  }
+  // Built-in parts stood in for by a model that loaded are hidden (also any rebuilt later, e.g. the hills on level-up).
+  R.hiddenParts = hides;
+  for (const g of R.groups) if (g.part) g.hidden = hides.has(g.part);
+  const cleared = new Set();
+  for (const t of takeovers) {
+    const list = targetList(reg, t.name); if (!list) continue;
+    if (!cleared.has(list)) { for (const g of list) if (g.tag !== 'model') g.hidden = true; for (let i = list.length - 1; i >= 0; i--) if (list[i].tag === 'model' || list[i].hidden) list.splice(i, 1); cleared.add(list); }
+    list.push(...t.groups);
   }
   return report;
 }

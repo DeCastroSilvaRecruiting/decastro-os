@@ -1,6 +1,7 @@
 # Headless runs, no Blender window:
 #   blender -b world.blend -P blender/render_cli.py -- --export --render --publish
 #   blender -b world.blend -P blender/render_cli.py -- --render --slot title.png
+#   blender -b -P blender/render_cli.py -- --franschhoek --export --render --publish   (build the estate from scratch)
 # Uses the installed "De Castro OS Bridge" add-on and its preferences (project folder or token).
 import sys
 
@@ -23,6 +24,9 @@ if not mod:
 files = []
 if "--setup" in argv:
     mod.setup_scene()
+if "--franschhoek" in argv:
+    from importlib import import_module
+    import_module(mod.__name__ + ".franschhoek").build()
 if "--export" in argv:
     files += mod.export_models()
 if "--render" in argv:

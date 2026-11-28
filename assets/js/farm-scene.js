@@ -148,8 +148,9 @@ function greenhouse(R,x,z){
  add(R,m);R.addGroup(glass,{pass:'glass',tag:'static',center:[x,.8,z]});
 }
 export function buildStatic(R){
- const reg={floors:[],modules:{},bridges:[],myc:[],exo:null,crown:[],vault:[]},ground=new Mesh();
- box(ground,[0,-.18,0],145,.3,145,0,{col:hex('#697655'),mat:mt(1,0,0,21)});
+ const reg={floors:[],modules:{},bridges:[],myc:[],exo:null,crown:[],vault:[]},ground=new Mesh(),terrain=new Mesh();
+ // Parts ("terrain", "planting", "pond", "hills") can be replaced by Blender models (assets/models/manifest.json "hides").
+ box(terrain,[0,-.18,0],145,.3,145,0,{col:hex('#697655'),mat:mt(1,0,0,21)});add(R,terrain,'static',{part:'terrain'});
  // Broad natural paths: the same routes used by the walking characters.
  const lane=Array.from({length:181},(_,i)=>{const deg=i*2;let r=7.62;for(const center of [117,243]){const d=Math.abs(deg-center);if(d<16)r=Math.min(r,6.5+(7.62-6.5)*(1-Math.cos(Math.PI*d/16))/2);}const p=polar(deg,r);return[p[0],.025,p[2]];});
  path(ground,lane,.3);
@@ -170,13 +171,13 @@ export function buildStatic(R){
   reg.modules[d.k]=[add(R,m)];
  }
  greenhouse(R,-3.8,2.4);
- const plants=new Mesh(),rnd=rng(752);
+ const plants=new Mesh(),lamps=new Mesh(),rnd=rng(752);
  for(let i=0;i<12;i++){
   const p=polar(15+i*30,8.3),bronze={col:hex('#514b3c'),mat:mt(.6,.3,0,0)};
-  tube(plants,[[p[0],0,p[2]],[p[0],.52,p[2]]],.022,8,bronze);
-  box(plants,[p[0],.48,p[2]],.11,.025,.11,0,bronze);
-  box(plants,[p[0],.55,p[2]],.075,.12,.075,0,{col:hex('#c5b894'),mat:mt(.4,0,0,27)});
-  box(plants,[p[0],.62,p[2]],.12,.025,.12,0,bronze);
+  tube(lamps,[[p[0],0,p[2]],[p[0],.52,p[2]]],.022,8,bronze);
+  box(lamps,[p[0],.48,p[2]],.11,.025,.11,0,bronze);
+  box(lamps,[p[0],.55,p[2]],.075,.12,.075,0,{col:hex('#c5b894'),mat:mt(.4,0,0,27)});
+  box(lamps,[p[0],.62,p[2]],.12,.025,.12,0,bronze);
  }
  for(let i=0;i<34;i++){const a=i/34*TAU,r=10+rnd()*3;tree(plants,Math.cos(a)*r,Math.sin(a)*r,.8+rnd()*.45,i%3===0);}
  for(let row=0;row<9;row++)for(let col=0;col<15;col++){
@@ -185,7 +186,7 @@ export function buildStatic(R){
  }
  for(let i=0;i<6;i++){fence(plants,10,-9+i*2.1,14.9,-9+i*2.1);fence(plants,16.1,-9+i*2.1,21,-9+i*2.1);}
  // Pond, reed fringe and orchard in the opposite meadow.
- const pond=new Mesh();ellipsoid(pond,[-10,.01,3.5],[2.5,.035,1.6],'#597f7c',48,mt(.12,0,0,4));add(R,pond);
+ const pond=new Mesh();ellipsoid(pond,[-10,.01,3.5],[2.5,.035,1.6],'#597f7c',48,mt(.12,0,0,4));add(R,pond,'static',{part:'pond'});add(R,lamps);
  for(let i=0;i<28;i++){const a=i/28*TAU,x=-10+Math.cos(a)*2.65,z=3.5+Math.sin(a)*1.75;tube(plants,[[x,0,z],[x,.32+rnd()*.25,z]],.018,4,mat('#8a8956'));}
  for(let i=0;i<32;i++){const a=i/32*TAU,p=[-10+Math.cos(a)*2.72,.03,3.5+Math.sin(a)*1.8];ellipsoid(plants,p,[.12+rnd()*.09,.07,.1],i%2?'#8b8d78':'#a29b84',8,mt(.95,0,0,18));}
  for(const x of [-7.4,-6.6])for(const z of [4.6,4.9])box(plants,[x,.15,z],.045,.3,.045,0,wood);
@@ -193,7 +194,7 @@ export function buildStatic(R){
  for(let x=-18;x<=-11;x+=2)for(let z=-9;z<=-3;z+=2)tree(plants,x,z,1.1,true);
  for(const z of [-9,9]){fence(plants,-8,z,-1.1,z);fence(plants,1.1,z,8,z);}
  for(let i=0;i<80;i++){const a=rnd()*TAU,r=8.7+rnd()*3,p=polar(a*180/Math.PI,r);sphere(plants,[p[0],.12,p[2]],.045,5,mat(['#c3ac68','#a496b3','#e1d6b5'][i%3]));}
- add(R,plants);return reg;
+ add(R,plants,'static',{part:'planting'});return reg;
 }
 export function buildDistricts(R,s){
  const slots=islandSlots(s),m=new Mesh();
@@ -232,7 +233,7 @@ export function buildPerks(R,level){
  }
 
  for(let i=0;i<level*4;i++){const a=i*2.4;tree(m,Math.cos(a)*16,Math.sin(a)*16,.8,true);}
- add(R,m,'perk');return {skyline:null,blink:null,crane:null};
+ add(R,m,'perk',{part:'hills'});return {skyline:null,blink:null,crane:null};
 }
 
 // Small, batched ambient models animate inside the existing render loop.

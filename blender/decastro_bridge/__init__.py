@@ -14,7 +14,7 @@
 bl_info = {
     "name": "De Castro OS Bridge",
     "author": "De Castro OS",
-    "version": (1, 0, 0),
+    "version": (1, 1, 0),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > De Castro OS",
     "description": "Export models and render art for the De Castro OS app world, and publish them to GitHub",
@@ -196,6 +196,19 @@ def setup_scene(report=print):
     return n
 
 
+def gltf_export(path):
+    """Export the selection as .glb, with painted colours. Options differ between Blender versions, so fall back gracefully."""
+    base = dict(filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_apply=True,
+                export_texcoords=True, export_normals=True, export_materials="EXPORT", export_cameras=False,
+                export_lights=False, export_animations=False)
+    for extra in ({"export_vertex_color": "ACTIVE"}, {"export_colors": True}, {}):
+        try:
+            return bpy.ops.export_scene.gltf(**base, **extra)
+        except TypeError:
+            continue
+    return bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_apply=True)
+
+
 def export_models(report=print):
     col = bpy.data.collections.get(MODELS)
     if not col or not col.all_objects:
@@ -234,19 +247,7 @@ def export_models(report=print):
         bpy.context.view_layer.objects.active = root
         path = os.path.join(mdir, f"{name}.glb")
         try:
-            bpy.ops.export_scene.gltf(
-                filepath=path,
-                export_format="GLB",
-                use_selection=True,
-                export_yup=True,
-                export_apply=True,
-                export_texcoords=True,
-                export_normals=True,
-                export_materials="EXPORT",
-                export_cameras=False,
-                export_lights=False,
-                export_animations=False,
-            )
+            gltf_export(path)
         finally:
             root.location = loc
             root.rotation_euler = rot
@@ -254,6 +255,18 @@ def export_models(report=print):
         entry = by_name.get(name, {"name": name})
         entry.update({"file": f"{name}.glb", "pos": blender_to_app(loc), "rotY": round(math.degrees(turn), 2), "scale": 1})
         entry.setdefault("shadow", True)
+        # Custom properties on the object steer how the app uses it (set by the Franschhoek builder, or by hand).
+        hides = [h.strip() for h in str(root.get("dcos_hides", "")).split(",") if h.strip()]
+        if hides:
+            entry["hides"] = hides
+        else:
+            entry.pop("hides", None)
+        if root.get("dcos_replaces"):
+            entry["replaces"] = str(root["dcos_replaces"])
+        else:
+            entry.pop("replaces", None)
+        if root.get("dcos_pass"):
+            entry["pass"] = str(root["dcos_pass"])
         by_name[name] = entry
         written.append(f"assets/models/{name}.glb")
     manifest["version"] = 1
@@ -422,6 +435,20 @@ class DCOS_OT_render(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class DCOS_OT_franschhoek(bpy.types.Operator):
+    bl_idname = "dcos.build_franschhoek"
+    bl_label = "Build Franschhoek estate"
+    bl_description = "Rebuild the farm as a Cape Dutch wine estate in the Franschhoek valley: manor, cottages, vineyards, oaks, dam, mountains, sky and art cameras"
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_confirm(self, event)
+
+    def execute(self, context):
+        from . import franschhoek
+        franschhoek.build(lambda m: self.report({"INFO"}, m))
+        return {"FINISHED"}
+
+
 class DCOS_OT_open_site(bpy.types.Operator):
     bl_idname = "dcos.open_site"
     bl_label = "Open the app"
@@ -443,6 +470,7 @@ class DCOS_PT_panel(bpy.types.Panel):
         box = lay.box()
         box.label(text=("Folder: " + repo_dir()) if repo_dir() else ("Upload with token" if p.token else "Set up in Preferences ›  Add-ons"), icon="FILE_FOLDER")
         lay.operator("dcos.setup_scene", icon="WORLD")
+        lay.operator("dcos.build_franschhoek", icon="SCENE_DATA")
         lay.separator()
         lay.label(text=f"Models  ({MODELS})")
         row = lay.row(align=True)
@@ -458,7 +486,7 @@ class DCOS_PT_panel(bpy.types.Panel):
         lay.operator("dcos.open_site", icon="WORLD_DATA")
 
 
-CLASSES = (DCOS_Preferences, DCOS_OT_setup, DCOS_OT_add_camera, DCOS_OT_export, DCOS_OT_render, DCOS_OT_open_site, DCOS_PT_panel)
+CLASSES = (DCOS_Preferences, DCOS_OT_setup, DCOS_OT_franschhoek, DCOS_OT_add_camera, DCOS_OT_export, DCOS_OT_render, DCOS_OT_open_site, DCOS_PT_panel)
 
 
 def register():
