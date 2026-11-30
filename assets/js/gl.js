@@ -181,11 +181,11 @@ vec3 skyCol(vec3 d){
 
 const VS_MAIN = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(location=2) in vec4 aCol; layout(location=3) in vec4 aMat; layout(location=4) in vec2 aUV;
-uniform mat4 uVP; uniform mat4 uSVP; uniform mat4 uModel; uniform float uTime;
+uniform mat4 uVP; uniform mat4 uSVP; uniform mat4 uModel; uniform float uTime; uniform vec3 uEyeV;
 out vec3 vPos; out vec3 vNrm; out vec4 vCol; out vec4 vMat; out vec2 vUV; out vec4 vSh;
 void main(){
   vec3 p = (uModel*vec4(aPos,1.)).xyz;
-  if (aMat.w > 6.5 && aMat.w < 7.5) { float w = aCol.a; p.x += sin(uTime*1.4 + p.x*0.8 + p.z*0.6)*0.05*w; p.z += cos(uTime*1.1 + p.z*0.7 + p.y)*0.04*w; p.y += sin(uTime*2.0 + p.x)*0.012*w; }
+  if (aMat.w > 6.5 && aMat.w < 7.5) { float w = aCol.a*(1.-smoothstep(9.,24.,length(p-uEyeV))); p.x += sin(uTime*1.4 + p.x*0.8 + p.z*0.6)*0.05*w; p.z += cos(uTime*1.1 + p.z*0.7 + p.y)*0.04*w; p.y += sin(uTime*2.0 + p.x)*0.012*w; }
   vec3 n = mat3(uModel)*aNrm;
   if (aMat.w > 12.5 && aMat.w < 13.5) {   // slewing / orbiting parts: rotate about the pivot stored in uv
     float sp = aCol.a; float a = sp < 0.1 ? 0.75*sin(uTime*sp*3.1) + uTime*sp*0.5 : uTime*(sp - 0.1);
@@ -210,15 +210,17 @@ uniform vec3 uCam; uniform float uDim, uHL, uOcc, uPassBack, uShadowTexel, uShad
 uniform vec3 uFocus; uniform float uCut;
 uniform sampler2DShadow uShadow;
 uniform sampler2D uPortrait; uniform float uPortraitReady;
+uniform sampler2D uScreen;
 out vec4 oCol;
 
 vec3 shade(vec3 alb, vec3 N, vec3 V, float rough, float metal, float sh, float ao){
+  vec3 dN = fwidth(N); rough = sqrt(min(1., rough*rough + min(2.*dot(dN,dN), .2)));   // specular AA: widen lobes where normals vary within a pixel
   vec3 L = uSunDir; float ndl = max(dot(N,L),0.); float ndv = max(dot(N,V),0.001);
   vec3 H = normalize(L+V); float ndh = max(dot(N,H),0.);
   vec3 F0 = mix(vec3(0.04), alb, metal);
   vec3 F = F0 + (1.-F0)*pow(1.-ndv, 5.);
   float a = max(rough*rough, 0.03); float a2 = a*a; float dd = ndh*ndh*(a2-1.)+1.; float D = a2/(3.14159*dd*dd);
-  vec3 spec = min(F*D*0.25*ndl, vec3(12.));
+  vec3 spec = min(F*D*0.25*ndl, vec3(5.));
   vec3 diff = alb*(1.-metal);
   vec3 hemi = mix(uAmbGnd, uAmbSky, N.y*0.5+0.5);
   vec3 col = diff*(uSunCol*ndl*sh + hemi*ao) + spec*uSunCol*sh;
@@ -241,14 +243,15 @@ void main(){
     float s = dot(vPos - uCam, dir);
     if (s > 0.0 && s < L - 0.32) {
       float d = length(vPos - uCam - dir*s), rad = 0.3 + 1.1*(s/L);
-      if (d < rad && h21(gl_FragCoord.xy) < smoothstep(rad, rad*0.55, d)*0.92) discard;
+      ivec2 b4 = ivec2(gl_FragCoord.xy) & 3; const float BAYER[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.); float bayer = (BAYER[b4.y*4+b4.x] + .5)/16.;
+      if (d < rad*0.6 || (d < rad && bayer < smoothstep(rad, rad*0.6, d))) discard;
     }
   }
   int kind = int(vMat.w + 0.5);
   vec3 V = normalize(uCam - vPos);
   vec3 N = normalize(vNrm);
   bool back = dot(N,V) < 0.;
-  bool glass = (kind==3 || kind==9);
+  bool glass = (kind==3 || kind==9 || kind==31);
   if (glass && (back != (uPassBack > 0.5))) discard;
   if (back) N = -N;
   float rough = vMat.x, metal = vMat.y, emis = vMat.z;
@@ -347,8 +350,11 @@ void main(){
   }
   else if (kind == 7) {                       // foliage cards
     int lt = int(vMat.y + 0.5); vec2 uv = vUV;
-    if (lt == 0) { vec2 q = uv*2.-1.; q.y *= 0.85; if (dot(q,q) > 1. - 0.3*smoothstep(-1.,1.,q.x*q.y)) discard; }
-    else { float cy = abs(uv.y-0.5)*2.; float len = uv.x; float wmax = 0.98*(1.-len*0.7); float teeth = fract(len*17. - cy*3.2); if (cy > wmax || (teeth > 0.62 && cy > 0.07)) discard; }
+    float edge;
+    if (lt == 0) { vec2 q = uv*2.-1.; q.y *= 0.85; edge = dot(q,q) - (1. - 0.3*smoothstep(-1.,1.,q.x*q.y)); }
+    else { float cy = abs(uv.y-0.5)*2.; float len = uv.x; float wmax = 0.98*(1.-len*0.7); float teeth = fract(len*17. - cy*3.2); edge = max(cy - wmax, min(teeth - 0.62, cy - 0.07)); }
+    alpha = clamp(0.5 - edge/max(fwidth(edge)*1.2, 1e-4), 0., 1.);
+    if (alpha < 0.02) discard;
     vec3 a = base*(0.8+0.4*h21(floor(vPos.xz*9.)+vPos.y));
     vec3 hemi = mix(uAmbGnd, uAmbSky, N.y*0.5+0.5);
     float ndl = max(dot(N,uSunDir),0.);
@@ -450,6 +456,16 @@ void main(){
     float ph = h21(floor(vPos.xz*2.) + floor(vPos.y)); float on = smoothstep(0.55, 0.6, fract(uTime*0.5 + ph)) * (1. - smoothstep(0.9, 0.95, fract(uTime*0.5 + ph)));
     col = base*emis*(0.06 + 0.94*on)*(0.65 + 0.35*uDim);
   }
+  else if (kind == 31) {                  // polished studio floor: lit and shadowed, partly see-through to the mirrored room below
+    float speck = vn(vPos.xz*90.); alb = base*(0.9+0.2*speck);
+    col = shade(alb, N, V, rough, metal, sh, 1.);
+    alpha = vCol.a + 0.12*pow(1.-max(dot(N,V),0.),3.);
+  }
+  else if (kind == 30) {                  // live display: emissive image under glossy cover glass
+    vec3 img = pow(texture(uScreen, vUV).rgb, vec3(2.2));
+    float F = 0.04+0.96*pow(1.-max(dot(N,V),0.),5.);
+    col = img*emis + skyCol(reflect(-V,N))*F*0.35 + uSunCol*pow(max(dot(N,normalize(uSunDir+V)),0.),220.)*0.25*sh;
+  }
   else if (kind == 3) {                   // plain glass
     vec3 env = skyCol(reflect(-V,N));
     float F = 0.04+0.96*pow(1.-max(dot(N,V),0.),5.);
@@ -526,7 +542,7 @@ void main(){ float d = length(gl_PointCoord-0.5)*2.; float a = smoothstep(1.,0.,
 
 const FS_BRIGHT = `#version 300 es
 precision highp float; in vec2 vN; uniform sampler2D uTex; uniform float uThresh; out vec4 o;
-void main(){ vec3 c = texture(uTex, vN*0.5+0.5).rgb; float l = max(c.r, max(c.g, c.b)); float k = max(l-uThresh, 0.)/max(l, 1e-4); o = vec4(c*k, 1.); }`;
+void main(){ vec3 c = min(texture(uTex, vN*0.5+0.5).rgb, vec3(6.)); float l = max(c.r, max(c.g, c.b)); float k = max(l-uThresh, 0.)/max(l, 1e-4); o = vec4(c*k, 1.); }`;
 const FS_BLUR = `#version 300 es
 precision highp float; in vec2 vN; uniform sampler2D uTex; uniform vec2 uDir; out vec4 o;
 void main(){ vec2 uv = vN*0.5+0.5; vec3 c = texture(uTex, uv).rgb*0.2270270270;
@@ -550,6 +566,8 @@ void main(){
 }`;
 
 // ---------------------------------------------------------------- renderer
+/** Tags of scenes that live off-stage (character studio, building interiors) and draw only when a frame asks for them. */
+const OFFSTAGE = new Set(['studio', 'interior']);
 export class Renderer {
   constructor(canvas) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
@@ -566,6 +584,7 @@ export class Renderer {
     this.emptyVao = gl.createVertexArray();
     this.initShadow();
     this.initPortrait();
+    this.initScreen();
   }
 
   initPortrait() {
@@ -588,6 +607,22 @@ export class Renderer {
     // Keep the shaded geometric face when the optional local texture cannot load.
     image.onerror=()=>{this.portraitReady=0;};
     image.src=new URL('../art/farm-portraits.png',import.meta.url).href;
+  }
+
+  initScreen() {
+    const gl = this.gl; this.screenTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.screenTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([8, 12, 20, 255]));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+  }
+  /** Upload a canvas as the image shown on display panels (material kind 30). */
+  setScreen(src) {
+    const gl = this.gl; gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.screenTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    if (this.aniso) gl.texParameterf(gl.TEXTURE_2D, this.aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(this.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    gl.activeTexture(gl.TEXTURE0);
   }
 
   prog(vs, fs) {
@@ -665,11 +700,17 @@ export class Renderer {
   /** frame: { view, proj, eye, t, env, sunTarget } */
   render(F) {
     const gl = this.gl, P = this.P, env = F.env;
-    const visible=g=>!g.hidden&&(F.only?F.only.has(g):g.tag!=='studio');
+    const visible=g=>!g.hidden&&(F.only?F.only.has(g):!OFFSTAGE.has(g.tag));
     const vp = M.mul(F.proj, F.view);
     // sun shadow matrix: ortho box around the model
-    const sc = F.sunTarget || [0, 3, 0], sunEye = V.add(sc, V.mul(env.uSunDir, 40));
-    const svp = M.mul(M.ortho(-(F.shadowRadius||27), F.shadowRadius||27, -(F.shadowRadius||27), F.shadowRadius||27, (F.shadowRadius||27)<5?35:5, (F.shadowRadius||27)<5?45:105), M.look(sunEye, sc, Math.abs(env.uSunDir[1]) > 0.98 ? [1, 0, 0] : [0, 1, 0]));
+    // The shadow direction moves in small steps and never grazes the ground: a continuously moving or very low sun makes
+    // shadow edges crawl and streak across the estate, which reads as flicker.
+    let sd = env.uSunDir.slice(); if (sd[1] < 0.42) { const hl = Math.hypot(sd[0], sd[2]) || 1, k = Math.sqrt(1 - 0.42 * 0.42) / hl; sd = [sd[0] * k, 0.42, sd[2] * k]; }
+    sd = V.norm(sd.map((x) => Math.round(x * 48) / 48));
+    if (!this.shadowDir || V.len(V.sub(sd, this.shadowDir)) > 0.004) this.shadowDir = sd;
+    const SR = F.shadowRadius || 27, texel = (2 * SR) / this.shadowSize, snap = (x) => Math.round(x / texel) * texel;
+    const sc = (F.sunTarget || [0, 3, 0]).map(snap), sunEye = V.add(sc, V.mul(this.shadowDir, 40));
+    const svp = M.mul(M.ortho(-SR, SR, -SR, SR, SR < 5 ? 35 : 5, SR < 5 ? 45 : 105), M.look(sunEye, sc, Math.abs(this.shadowDir[1]) > 0.98 ? [1, 0, 0] : [0, 1, 0]));
 
     // 1. shadow pass
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo); gl.viewport(0, 0, this.shadowSize, this.shadowSize);
@@ -690,12 +731,15 @@ export class Renderer {
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     // scene
     gl.useProgram(P.main.id); setEnv(P.main);
-    this.u(P.main, 'uVP', vp); this.u(P.main, 'uSVP', svp); this.u(P.main, 'uCam', F.eye); this.u(P.main, 'uFocus', F.focus || [0, -99, 0]); this.u(P.main, 'uCut', F.focus ? 1 : 0); this.u(P.main, 'uShadowTexel', 1 / this.shadowSize);this.u(P.main,'uShadowRadius',F.shadowRadius||27);
+    this.u(P.main, 'uVP', vp); this.u(P.main, 'uSVP', svp); this.u(P.main, 'uCam', F.eye); this.u(P.main, 'uEyeV', F.eye); this.u(P.main, 'uFocus', F.focus || [0, -99, 0]); this.u(P.main, 'uCut', F.focus ? 1 : 0); this.u(P.main, 'uShadowTexel', 1 / this.shadowSize);this.u(P.main,'uShadowRadius',F.shadowRadius||27);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex); this.ui(P.main, 'uShadow', 0);
-    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.portraitTex);this.ui(P.main,'uPortrait',1);this.u(P.main,'uPortraitReady',this.portraitReady);gl.activeTexture(gl.TEXTURE0);
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.portraitTex);this.ui(P.main,'uPortrait',1);this.u(P.main,'uPortraitReady',this.portraitReady);gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.screenTex);this.ui(P.main,'uScreen',2);gl.activeTexture(gl.TEXTURE0);
     const draw = (g, back) => { if(!visible(g))return; this.u(P.main, 'uModel', g.model); this.u(P.main, 'uDim', g.dim); this.u(P.main, 'uHL', g.hl); this.u(P.main, 'uOcc', g.occ); this.u(P.main, 'uPassBack', back); gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0); };
     gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
-    for (const g of this.groups) if (g.pass === 'opaque' || g.pass === 'foliage') draw(g, 0);
+    for (const g of this.groups) if (g.pass === 'opaque') draw(g, 0);
+    gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    for (const g of this.groups) if (g.pass === 'foliage') draw(g, 0);
+    gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     // glass: far → near, back faces then front faces
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     const glassG = this.groups.filter((g) => g.pass === 'glass' && visible(g)).map((g) => ({ g, d: Math.hypot(g.center[0] - F.eye[0], g.center[1] - F.eye[1], g.center[2] - F.eye[2]) })).sort((a, b) => b.d - a.d);

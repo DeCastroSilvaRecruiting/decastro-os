@@ -15,6 +15,7 @@ import { FLOW, STAGE_INFO, readiness, nextStage, prevStage } from '../gates.js';
 import { Renderer, skyAt, M, V, TAU, Mesh, box, sphere, hex, mt } from '../gl.js';
 import * as T from '../farm-scene.js';
 import { addModels } from '../models.js';
+import { buildInterior, drawScreen } from '../interior.js';
 import { ESTATE_TOUR } from '../farm-tour.js';
 import { game, LEVELS } from '../empire-game.js';
 import { fxWarning, procureAlerts } from '../procure-data.js';
@@ -24,6 +25,7 @@ const MODULES = T.ALL_DEFS;
 export const LAYERS = [['pipeline', 'Pipeline'], ['attention', 'Needs you'], ['progress', 'Done'], ['game', 'Empire']];
 const SKIES = [['live', 'Live sky'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']];
 let discovery = null;
+let interior = null;   // { k, scene, cam, only, canvas, drawn } while inside a workshop or HQ studio
 
 // ---------- Model ----------
 const CAM0 = { base: 0.85, pitch: 0.85, zoom: 1, zoomT: 1, ty: 0.5, auto: false, swayAmp: 0.8, phase: 0 };
@@ -136,6 +138,7 @@ function start(canvas, overlay, panel) {
       walkTo(k) { gameRT.at = k; panel.innerHTML = panelHTML(sc0); }, setPlay() { panel.innerHTML = panelHTML(sc0); } };
     return;
   }
+  interior = null;
   const reg = T.buildStatic(R);
   const discoveryMarkers = GW.PLACES.map(place => {
     const position = GW.toXYZ(place.deg, place.doorR);
@@ -233,12 +236,58 @@ function start(canvas, overlay, panel) {
     if (id === activeId()) { c.waveAt = t; gameRT.at = g.k; gameRT.wtab = 'learn'; selected = { kind: 'core', id: null }; panel.innerHTML = panelHTML(sc); }
   }
   function walkTo(k, spot) {
-    tourIndex=null;
+    tourIndex=null; if (interior) leaveStudio();
     const c = gameRT.chars[activeId()], place = k ? GW.placeOf(k) : null;
     if (k && !place) return;
     characterView=false;cam.zoomT=.24;cam.pitch=.78;
     c.path = GW.route(c.pos, place || spot); if(!c.path.length){toast('Choose a clear spot on the farm or a workshop entrance.','info');return;} c.goal = place; c.faceYaw = null;
     gameRT.at = null; selected = { kind: 'core', id: null }; panel.innerHTML = panelHTML(sc);
+  }
+
+  // ---------- walk-in studios ----------
+  const accentOf = (k) => (k === 'hq' ? '#e2c477' : GROUPS[GW.placeOf(k)?.group]?.color || '#6fa0d8');
+  function screenData(k) {
+    const W0 = GW.WORKSHOPS[k] || { title: 'Venture HQ', theme: '', lessons: [] }, st = placeStat(sc, k), learned = gs().learned || {}, now = new Date(), weeks = Array(8).fill(0);
+    for (const e of st.done || []) { if (!e.date) continue; const ago = Math.floor((now - new Date(e.date)) / (7 * 864e5)); if (ago >= 0 && ago < 8) weeks[7 - ago]++; }
+    return { accent: accentOf(k), kind: k === 'hq' ? 'Venture HQ' : 'Workshop studio', title: W0.title, theme: W0.theme || '',
+      clock: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), date: now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }).toUpperCase(),
+      level: sc.G.level, needs: st.needs || [], done: (st.done || []).length, xp: Math.round(st.xp || 0), tasks: tasksAt(k).filter((x) => !x.done).length,
+      lessons: [(W0.lessons || []).filter(([id]) => learned[`${k}.${id}`]).length, (W0.lessons || []).length], weeks };
+  }
+  function enterStudio(k) {
+    if (!GW.WORKSHOPS[k]) return;
+    tourIndex = null; characterView = false; cameraJourney = null;
+    const pillars = GW.PLACES.filter((p) => p.k !== 'hq').map((p) => ({ h: placeStat(sc, p.k).needs.length * 0.06, on: p.k === k }));
+    const scene = buildInterior(R, { accent: accentOf(k), pillars });
+    interior = { k, scene, canvas: document.createElement('canvas'), drawn: -1e9, cam: { yaw: Math.PI / 2, pitch: 0.16, dist: 2.7, distT: 2.7 } };
+    interior.only = new Set([...scene.groups, ...avs.matthew.groups, ...avs.lizzie.groups]);
+    gameRT.at = k; panel.innerHTML = panelHTML(sc);
+  }
+  function leaveStudio() { if (!interior) return; interior = null; R.removeTag('interior'); panel.innerHTML = panelHTML(sc); }
+  const onKey = (e) => { if (e.key === 'Escape' && interior) leaveStudio(); };
+  window.addEventListener('keydown', onKey);
+  function renderInterior(now, t, dt) {
+    const I = interior, S = I.scene;
+    if (now - I.drawn > 1000) { I.drawn = now; drawScreen(I.canvas, screenData(I.k)); R.setScreen(I.canvas); }
+    const face = (p) => Math.atan2(S.spots.screen[0] - p[0], S.spots.screen[2] - p[2]);
+    avs[activeId()].pose(S.spots.active, face(S.spots.active), { t, talk: 0.5 + 0.5 * Math.sin(t * 0.7) > 0.8 ? 1 : 0 });
+    avs[otherId()].pose(S.spots.other, face(S.spots.other) + 0.5, { t });
+    const ic = I.cam; ic.dist += (ic.distT - ic.dist) * (1 - Math.exp(-dt * 0.008));
+    const cp = Math.cos(ic.pitch), dir = [cp * Math.cos(ic.yaw), Math.sin(ic.pitch), cp * Math.sin(ic.yaw)];
+    let reach = ic.dist;   // keep the camera inside the walls
+    for (let i = 0; i < 3; i++) { if (dir[i] > 1e-4) reach = Math.min(reach, (S.bounds.max[i] - S.target[i]) / dir[i]); else if (dir[i] < -1e-4) reach = Math.min(reach, (S.bounds.min[i] - S.target[i]) / dir[i]); }
+    const eye = V.add(S.target, V.mul(dir, Math.max(0.25, reach)));
+    view = M.look(eye, S.target, [0, 1, 0]);
+    const proj = M.persp((56 * Math.PI) / 180, W / H, 0.03, 60);
+    const e = skyAt(skyHour(tw().sky));
+    Object.assign(e, { groundY: -0.06, islandR: 0, uSand: [0.28, 0.34, 0.22], uFog: 0, uSunDir: V.norm([0.35, 1, 0.25]), uSunCol: [1.7, 1.66, 1.58], uAmbSky: [0.2, 0.22, 0.27], uAmbGnd: [0.07, 0.07, 0.08], bloom: 0.7, bloomThresh: 1.0, exposure: 1.0, grade: [1.0, 1.0, 1.03] });
+    try { vp = R.render({ view, proj, eye, t, motionTime: motionPreference.matches ? 0 : t, env: e, sunTarget: S.center, shadowRadius: 4.2, only: I.only }); } catch (err) { console.error(err); stop(); return; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); hits = [];
+    const title = (GW.WORKSHOPS[I.k]?.title || 'Studio'), msg = `Inside ${title} · drag to look around · scroll to zoom · Esc to step outside`;
+    ctx.font = '600 11.5px Inter, system-ui, sans-serif'; const tw0 = ctx.measureText(msg).width + 24;
+    ctx.fillStyle = 'rgba(10,14,20,0.72)'; ctx.beginPath(); ctx.roundRect?.((W - tw0) / 2, H - 42, tw0, 26, 13); ctx.fill();
+    ctx.fillStyle = '#e8e6e0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(msg, W / 2, H - 29);
+    overlay.style.cursor = drag.on ? 'grabbing' : 'grab';
   }
 
   function frame(now) {
@@ -264,6 +313,7 @@ function start(canvas, overlay, panel) {
       cam.tt = [a[0], a[1] + 0.38, a[2]];
       if (!characterView && !drag.on && now - lastInteract > 2500) { const ar = GW.toPolar(a).r, want = Math.atan2(a[2], a[0]) + (ar > WI.RIM + 1 ? Math.PI + 0.35 : ar < 5.2 ? 0.55 : 0.12); let d = want - cam.base; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.base += d * (1 - Math.exp(-dt * 0.0016)); }
     }
+    if (interior) { renderInterior(now, t, dt); requestAnimationFrame(frame); return; }
     if(characterView){
       env=skyAt(10);env.bloom=.08;env.groundY=-99;env.islandR=0;env.uAmbSky=[.5,.5,.46];env.uAmbGnd=[.25,.22,.18];env.uSunCol=[1.5,1.4,1.2];env.uSunDir=V.norm([-.4,.8,1]);
       const p=gameRT.chars[activeId()].pos;studioFloor.model[12]=p[0];studioFloor.model[13]=p[1]-.001;studioFloor.model[14]=p[2];
@@ -289,7 +339,7 @@ function start(canvas, overlay, panel) {
       if (!group.hidden) group.model[13] = motionPreference.matches ? 0 : Math.sin(now / 430) * .09;
     }
     if (discoveryStatus) {
-      const message = !discovery || !P || characterView ? '' : discovery.complete
+      const message = !discovery || !P || characterView || interior ? '' : discovery.complete
         ? 'Estate Discovery complete. All landmarks visited.'
         : countFound === totalMarkers ? 'All landmarks visited. Follow the gold beacon back to Venture HQ.'
         : `Estate Discovery · ${countFound}/${totalMarkers} · Walk to the blue beacons.`;
@@ -510,7 +560,9 @@ function start(canvas, overlay, panel) {
   overlay.addEventListener('pointermove', (e) => {
     const p = local(e);
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
-    if (drag.on && pointers.size === 2) { const [a, b] = [...pointers.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (drag.pinch) cam.zoomT = clampZ(cam.zoomT * (drag.pinch / d)); drag.pinch = d; drag.moved += 10; return; }
+    if (drag.on && pointers.size === 2) { const [a, b] = [...pointers.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (drag.pinch) { if (interior) interior.cam.distT = Math.max(0.6, Math.min(3.2, interior.cam.distT * (drag.pinch / d))); else cam.zoomT = clampZ(cam.zoomT * (drag.pinch / d)); } drag.pinch = d; drag.moved += 10; return; }
+    if (drag.on && interior) { const dx = p.x - drag.x, dy = p.y - drag.y; drag.moved += Math.abs(dx) + Math.abs(dy); interior.cam.yaw -= dx * 0.006; interior.cam.pitch = Math.max(-0.3, Math.min(0.95, interior.cam.pitch + dy * 0.005)); drag.x = p.x; drag.y = p.y; return; }
+    if (interior) return;
     if (drag.on) { const dx = p.x - drag.x, dy = p.y - drag.y; drag.moved += Math.abs(dx) + Math.abs(dy); cam.base -= dx * 0.006; cam.pitch = Math.max(0.04, Math.min(1.35, cam.pitch + dy * 0.005)); drag.x = p.x; drag.y = p.y; lastInteract = performance.now(); }
     else hover = pick(p.x, p.y);
   });
@@ -519,7 +571,7 @@ function start(canvas, overlay, panel) {
     if (!drag.on) return;
     if (pointers.size === 0) {
       drag.on = false;
-      if (drag.moved < 6) {
+      if (drag.moved < 6 && !interior) {
         const p = local(e), h = pick(p.x, p.y);
         if (isPlay()) {
           if (h && (h.kind === 'module' || h.kind === 'place')) walkTo(h.id);
@@ -534,7 +586,7 @@ function start(canvas, overlay, panel) {
   };
   overlay.addEventListener('pointerup', end); overlay.addEventListener('pointercancel', end);
   overlay.addEventListener('pointerleave', () => { hover = null; });
-  overlay.addEventListener('wheel', (e) => { cameraJourney=null; e.preventDefault(); cam.zoomT = clampZ(cam.zoomT * (1 + Math.sign(e.deltaY) * 0.09)); lastInteract = performance.now(); }, { passive: false });
+  overlay.addEventListener('wheel', (e) => { cameraJourney=null; e.preventDefault(); if (interior) interior.cam.distT = Math.max(0.6, Math.min(3.2, interior.cam.distT * (1 + Math.sign(e.deltaY) * 0.09))); else cam.zoomT = clampZ(cam.zoomT * (1 + Math.sign(e.deltaY) * 0.09)); lastInteract = performance.now(); }, { passive: false });
 
   function focusFor(s) {
     if (s.kind === 'stage') { cam.tt = T.stageCenter(s.id); cam.zoomT = s.id === 'Parked' ? 0.55 : 0.6; }
@@ -545,14 +597,15 @@ function start(canvas, overlay, panel) {
   function select(s) { tourIndex=null; selected = { kind: s.kind, id: s.id }; ptab = 'needs'; if (!isPlay()) focusFor(s); rebuildDynamic(); panel.innerHTML = panelHTML(sc); }
   function refresh() { sc = buildScene(store.get()); curSc = sc; rebuildDynamic(); panel.innerHTML = panelHTML(sc); levelCheck(sc); }
   function setLayer() { rebuildDynamic(); panel.innerHTML = panelHTML(sc); }
-  function stop() { running = false; cameraJourney=null;tourIndex=null;scenicMode=false;ro.disconnect(); R.dispose(); }
+  function stop() { running = false; window.removeEventListener('keydown', onKey); interior = null; cameraJourney=null;tourIndex=null;scenicMode=false;ro.disconnect(); R.dispose(); }
   function setPlay(on) {
+    if (interior) leaveStudio();
     tourIndex=null;scenicMode=false;cameraJourney=null;characterView=false;
     resize();
     if (on) { cam.zoomT = 0.24; cam.pitch = 0.78; cam.auto = false; } else { cam.tt = [0, 0.5, 0]; cam.zoomT = 1; cam.pitch = CAM0.pitch; gameRT.at = null; }
     selected = { kind: 'core', id: null }; panel.innerHTML = panelHTML(sc);
   }
-  loop = { stop, refresh, select, setLayer, walkTo, setPlay, setScenic(on){scenicMode=on;resize();}, panel() { panel.innerHTML = panelHTML(sc); } };
+  loop = { stop, refresh, select, setLayer, walkTo, setPlay, enterStudio, leaveStudio, setScenic(on){scenicMode=on;resize();}, panel() { panel.innerHTML = panelHTML(sc); } };
   if(isPlay()){cam.zoomT=characterView?.047:Math.min(cam.zoomT,.3);cam.zoom=cam.zoomT;cam.pitch=characterView?.16:Math.max(cam.pitch,.6);}else if(selected.kind==='core'&&(tw().camera||'scenic')==='scenic'&&tourIndex===null){scenicMode=true;cam={...CAM0,base:.85,pitch:.28,zoom:.85,zoomT:.85,tt:[0,1.1,0],tc:[0,1.1,0]};resize();}else focusFor(selected);
   panel.innerHTML = panelHTML(sc);
   levelCheck(sc);
@@ -794,7 +847,7 @@ function workshopHTML(sc, k) {
       ${tasks.length ? tasks.slice(0, 20).map((x) => `<div class="check-item ${x.done ? 'done' : ''}"><input type="checkbox" ${x.done ? 'checked' : ''} data-change="gameTaskDone" data-id="${esc(x.id)}" data-src="${esc(x.src)}" aria-label="Done"><div class="txt">${esc(x.text)}<div class="small muted">${x.vname ? `${esc(x.vname)} · ` : ''}${x.due ? `due ${fmtDate(x.due)}` : 'no date'}${x.done && x.doneOn ? ` · done ${fmtDate(x.doneOn)}` : ''}</div></div></div>`).join('') : '<p class="small muted">No tasks in this workshop yet. Tasks with a date reach your Command Centre deadlines.</p>'}`;
   } else body = statusHTML(st);
   return `${artImg(`ws-${k}.png`, 'art-banner', W.title)}<div class="eng-head"><div class="eyebrow" style="color:#e2c477">${esc(who)} is in the workshop</div><h2>${esc(W.title)}</h2><p class="small muted">${esc(W.theme)}</p></div>
-    <div class="row" style="gap:8px;margin-bottom:8px"><button class="btn sm ghost" data-act="leavePlace">← Leave</button>${k !== 'hq' && place ? `<a class="btn sm ghost" href="${MODULES.find((m) => m.k === k)?.href || '#/engine'}">Open the full module</a>` : ''}</div>
+    <div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">${interior?.k === k ? `<button class="btn sm primary" data-act="leaveStudio">Step outside</button>` : `<button class="btn sm primary" data-act="enterStudio" data-id="${k}">Enter the studio</button>`}<button class="btn sm ghost" data-act="leavePlace">← Leave</button>${k !== 'hq' && place ? `<a class="btn sm ghost" href="${MODULES.find((m) => m.k === k)?.href || '#/engine'}">Open the full module</a>` : ''}</div>
     <div class="eng-tabs gm-tabs">${tab('learn', 'Learn', W.lessons.filter(([id]) => !learned[`${k}.${id}`]).length || null)}${tab('do', k === 'hq' ? 'Plan Studio' : 'Do')}${tab('tasks', 'Tasks', open.length)}${tab('needs', 'Needs you', st.needs.length)}</div>
     <div class="gm-body">${body}</div>`;
 }
@@ -939,7 +992,9 @@ export default {
     sky(el) { setTower({ sky: el.value }); },
     playToggle(el) { const on = !isPlay(); setTower({ play: on }); el.textContent = on ? '■ Exit game' : '▶ Play'; el.classList.toggle('on', on); loop?.setPlay(on); if (on) toast('Tap a farm building to walk there', 'ok'); },
     goto(el) { if (!isPlay()) { setTower({ play: true }); loop?.setPlay(true); document.querySelector('.eng-play')?.classList.add('on'); } loop?.walkTo(el.dataset.id); },
-    leavePlace() { gameRT.at = null; selected = { kind: 'core', id: null }; loop?.panel(); },
+    enterStudio(el) { if (!isPlay()) { setTower({ play: true }); loop?.setPlay(true); const b = document.querySelector('.eng-play'); if (b) { b.textContent = '■ Exit game'; b.classList.add('on'); } } loop?.enterStudio?.(el.dataset.id); },
+    leaveStudio() { loop?.leaveStudio?.(); },
+    leavePlace() { loop?.leaveStudio?.(); gameRT.at = null; selected = { kind: 'core', id: null }; loop?.panel(); },
     wtab(el) { gameRT.wtab = el.dataset.tab; loop?.panel(); },
     playAs(el) { store.update((s) => { s.settings.game = { ...(s.settings.game || {}), active: el.dataset.id }; }, { render: false }); gameRT.at = null; loop?.panel(); toast(`Playing as ${avatarCfg(el.dataset.id).name}`, 'ok'); },
     inspectChar(el) {
