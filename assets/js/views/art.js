@@ -7,6 +7,7 @@ import { ART_SLOTS, ART_STYLE } from '../art.js';
 let status = {};          // file -> 'mine' | 'placeholder' | 'empty'
 let placeholderSizes = null;
 let checking = false;
+const previews = {};      // file -> data URL of an image just uploaded (shown until the site republishes)
 const SITE_REPO = () => (store.get().settings.art && store.get().settings.art.repo) || `${store.get().settings.github.owner || 'DeCastroSilvaRecruiting'}/decastro-os`;
 const square = (f) => /^(matthew|lizzie)\.png$/.test(f);
 const fullPrompt = (s) => `${s.prompt}. ${ART_STYLE}. ${square(s.file) ? 'Square image, 1:1. If I attach a photo, base the likeness on it.' : 'Wide landscape banner, about 12:5 (for example 1536x640), subject centred with space at the top and bottom.'} Give me a PNG.`;
@@ -33,7 +34,8 @@ function card(s, big = false) {
   const st = status[s.file] || 'checking';
   const [tone, label] = BADGE[st] || ['', 'Checking…'];
   return `<div class="card art-card ${big ? 'art-next' : ''}">
-    <div class="art-thumb ${square(s.file) ? 'sq' : ''}">${st !== 'empty' ? `<img src="assets/art/${s.file}?v=${Date.now() % 100000}" alt="${esc(s.where)}" decoding="async">` : `<div class="art-empty">${icon('spark')}</div>`}</div>
+    <div class="art-thumb ${square(s.file) ? 'sq' : ''}">${previews[s.file] ? `<img src="${previews[s.file]}" alt="${esc(s.where)}">` : st !== 'empty' ? `<img src="assets/art/${s.file}?v=${Date.now() % 100000}" alt="${esc(s.where)}" decoding="async">` : `<div class="art-empty">${icon('spark')}</div>`}</div>
+    ${previews[s.file] ? '<div class="small muted" style="margin-top:6px">Uploaded. It shows in the Tower and the game once the site republishes, usually within 2 minutes.</div>' : ''}
     <div class="card-head" style="margin-top:10px"><h3>${esc(s.where)}</h3><div class="right"><span class="badge ${tone}">${label}</span></div></div>
     <div class="small muted"><code>${esc(s.file)}</code> · ${esc(s.size)}</div>
     <details style="margin:8px 0"><summary class="small">Prompt</summary><p class="small" style="margin:6px 0 0;white-space:pre-wrap">${esc(fullPrompt(s))}</p></details>
@@ -75,7 +77,7 @@ async function uploadArt(file, slot) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const k = Math.max(w / img.width, h / img.height), dw = img.width * k, dh = img.height * k;
   c.getContext('2d').drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
-  const b64 = c.toDataURL('image/png').split(',')[1];
+  const dataUrl = c.toDataURL('image/png'), b64 = dataUrl.split(',')[1];
   const g = store.get().settings.github, repo = SITE_REPO();
   const headers = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${g.token}`, 'X-GitHub-Api-Version': '2022-11-28' };
   const url = `https://api.github.com/repos/${repo}/contents/assets/art/${slot}`;
@@ -83,6 +85,7 @@ async function uploadArt(file, slot) {
   const sha = cur.ok ? (await cur.json()).sha : undefined;
   const r = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ message: `art: ${slot} from the Art Studio`, content: b64, branch: 'main', ...(sha ? { sha } : {}) }) });
   if (!r.ok) throw new Error(`GitHub ${r.status}: ${(await r.json().catch(() => ({}))).message || r.statusText}`);
+  previews[slot] = dataUrl;
 }
 
 export default {
@@ -102,7 +105,7 @@ export default {
       const f = el.files && el.files[0], slot = el.dataset.file; if (!f) return;
       if (!store.ghConfigured()) { toast('Add your GitHub token in Settings & Sync first, or use Upload on GitHub', 'error'); window.open(`https://github.com/${SITE_REPO()}/upload/main/assets/art`, '_blank', 'noopener'); return; }
       toast(`Uploading ${slot}…`, 'ok');
-      try { await uploadArt(f, slot); status[slot] = 'mine'; toast('Uploaded. Your site republishes in a few minutes.', 'ok'); const box = document.getElementById('art-studio'); if (box) box.innerHTML = studioHTML(); }
+      try { await uploadArt(f, slot); status[slot] = 'mine'; toast('Uploaded. Showing it here now; the rest of the app updates within about 2 minutes.', 'ok'); const box = document.getElementById('art-studio'); if (box) box.innerHTML = studioHTML(); }
       catch (e) { toast(`Upload failed: ${e.message}. Check that the token can write to ${SITE_REPO()}.`, 'error'); }
     },
   },
