@@ -203,10 +203,13 @@ export function buildDistricts(R,s){
   const a=polar(sl.deg,7.8),b=polar(sl.deg,BRIDGE_END+2);
   path(m,[[a[0],.025,a[2]],[b[0],.025,b[2]]],.3);
   fence(m,x-3.8,z-3.8,x+3.8,z-3.8);fence(m,x-3.8,z-3.8,x-3.8,z+3.8);
-  for(let r=0;r<3;r++)for(let c=0;c<3;c++)bed(m,x-2.3+c*1.8,z-2+r*1.6,Math.max(0,sl.level));
-  if(sl.level>=2)building(m,x+1.6,z+2,1.8,1.3,'#d9d1b8');
-  else {box(m,[x+1.5,.25,z+2],1.4,.5,.8,0,wood);}
-  tree(m,x-2.6,z+2,1+Math.max(0,sl.level)*.06,true);
+  // What stands on the plot is its own group, part "island-<theme>", so a Blender model can replace it.
+  const d=new Mesh();
+  for(let r=0;r<3;r++)for(let c=0;c<3;c++)bed(d,x-2.3+c*1.8,z-2+r*1.6,Math.max(0,sl.level));
+  if(sl.level>=2)building(d,x+1.6,z+2,1.8,1.3,'#d9d1b8');
+  else {box(d,[x+1.5,.25,z+2],1.4,.5,.8,0,wood);}
+  tree(d,x-2.6,z+2,1+Math.max(0,sl.level)*.06,true);
+  add(R,d,'static',{part:`island-${sl.theme}`,center:[x,1,z]});
  }
  add(R,m);return slots;
 }

@@ -40,7 +40,7 @@ export function worldParts(layout) {
   }
   for (const [theme, who] of [['farm', 'Al Ain Ostrich Farm'], ['atelier', 'DCS Golf atelier'], ['course', 'Wednesday Circuit course'], ['port', 'Global Trend Store trade port'], ['generic', 'any other venture']]) {
     parts.push({ key: `island-${theme}`, title: `${who} island`, art: `island-${theme}.png`, models: [`island-${theme}`], budget: 8000, island: theme,
-      where: 'Centred on any "@island-N" marker. It must fit inside a 3.8-unit radius, face the estate centre, and leave a 1.2-unit-wide clear path from the bridge to the middle. The island\'s ground disc, rim and bridge stay as they are in the app.',
+      where: 'Centred on any "@island-N" marker. It must fit inside a 3.8-unit radius, face the estate centre (Blender -Y in the island\'s own frame), and leave a 1.2-unit-wide clear path from the estate side to the middle. In the Nature Farm each venture sits on a flat square plot with a path in from the lane; your model replaces everything standing on the plot.',
       props: [`dcos_island = "${theme}"`] });
   }
   return parts;
@@ -72,7 +72,7 @@ export function buildPrompt(part, passIndex = -1) {
   lines.push('', 'Rules:');
   RULES(part.models, part.budget).forEach((r) => lines.push(`- ${r}`));
   if (part.props.length) lines.push(`- Custom properties on the object: ${part.props.join('; ')}.`);
-  if (part.island) lines.push('- Only the things standing on the island: no ground disc, no bridge.');
+  if (part.island) lines.push('- Include the ground surface you want (sand, soil, paving) as a thin layer about 0.014 above zero inside the 3.8 radius; flat details on top at 0.02 or higher. No bridge.');
   lines.push('', FINISH);
   return lines.join('\n');
 }
