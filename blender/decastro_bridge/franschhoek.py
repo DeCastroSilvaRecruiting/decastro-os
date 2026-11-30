@@ -664,9 +664,9 @@ def camera(name, loc, target, lens=35, art=None):
     cam = bpy.data.objects.get(name)
     if not cam or cam.type != "CAMERA":
         cam = bpy.data.objects.new(name, bpy.data.cameras.new(name))
-    target = art or bpy.context.scene.collection
-    if cam.name not in target.objects:
-        target.objects.link(cam)
+    dest = art or bpy.context.scene.collection
+    if cam.name not in dest.objects:
+        dest.objects.link(cam)
     cam[TAG] = 1
     cam.data.lens = lens
     cam.data.clip_end = 2000
