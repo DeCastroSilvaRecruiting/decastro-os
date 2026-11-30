@@ -444,18 +444,11 @@ def oak(mb, x, y, s, rnd, pine=False):
 def build_trees(col, layout, rnd):
     mb = MB()
     n = 0
-    # Oak avenue along the entrance drive, beyond the lane and clear of the path the characters walk
-    # (app x = ±1.45, z from 8.7 out to 13.5), so it never stands between the camera and the walkers.
-    z = 8.7
-    while z <= 13.5:
-        for xa in (-1.45, 1.45):
-            p = app_to_bl([xa, 0, z])
-            oak(mb, p.x, p.y, 0.85 + rnd.random() * 0.2, rnd)
-            n += 1
-        z += 0.95
+    # No avenue on the entrance drive: the walking camera looks along it at the start point, so trees there
+    # would stand between the camera and the characters.
     # Oaks around the werf and stone pines between the venture islands.
     tries = 0
-    while n < 52 and tries < 2000:
+    while n < 46 and tries < 2000:
         tries += 1
         deg = rnd.uniform(-180, 180)
         pine = rnd.random() < 0.3

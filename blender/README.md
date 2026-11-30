@@ -38,7 +38,7 @@ To take a model out, set `"hide": true` for it in `assets/models/manifest.json` 
 |---|---|---|
 | `valley-terrain` | Flat valley floor, vineyard foothills, the mountain wall (highest to the south-east, open to the north-west) | replaces the ground and the hills |
 | `vineyards` | About 1,000 trellised rows on the valley slopes, clear of the islands and bridges | replaces the built-in planting |
-| `oak-trees` | Oak avenue to the front door, oaks round the werf, stone pines between the islands | replaces the built-in planting |
+| `oak-trees` | Oaks round the werf and stone pines between the islands, kept off the walking routes | replaces the built-in planting |
 | `manor` | Cape Dutch T-plan homestead: whitewash, thatch, holbol gables, green shutters, stoep | replaces the farmhouse |
 | `wine-cellar` | Gabled cellar at the seed store | joins the farmhouse |
 | `module-<workshop>` | A gabled cottage per workshop, a larger cellar for Procurement and Commerce | replaces each workshop building |

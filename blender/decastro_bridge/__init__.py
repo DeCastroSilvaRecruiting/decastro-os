@@ -14,7 +14,7 @@
 bl_info = {
     "name": "De Castro OS Bridge",
     "author": "De Castro OS",
-    "version": (1, 1, 2),
+    "version": (1, 1, 3),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > De Castro OS",
     "description": "Export models and render art for the De Castro OS app world, and publish them to GitHub",
