@@ -23,6 +23,7 @@ bl_info = {
 
 import base64
 import json
+import time
 import math
 import os
 import shutil
@@ -93,6 +94,17 @@ def out_dir():
 
 
 # ------------------------------------------------------------------ reading project files (local, else the live site)
+def read_online(rel):
+    """The published copy of a site file (bypassing local copies), or None when offline."""
+    if not getattr(bpy.app, "online_access", True):
+        return None
+    try:
+        with urllib.request.urlopen(SITE + rel.replace("\\", "/") + f"?t={int(time.time())}", timeout=20) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
 def read_json(rel):
     d = repo_dir()
     if d and os.path.isfile(os.path.join(d, rel)):
@@ -237,8 +249,12 @@ def export_models(report=print):
     if os.path.isfile(man_path):
         with open(man_path, "r", encoding="utf-8") as f:
             manifest = json.load(f)
+    online = read_online("assets/models/manifest.json")
     if manifest is None:
-        manifest = read_json("assets/models/manifest.json") or {"version": 1, "models": []}
+        manifest = online or {"version": 1, "models": []}
+    elif online:  # keep models added elsewhere (another tool, another computer) that this folder has not seen yet
+        have = {m["name"] for m in manifest.get("models", [])}
+        manifest.setdefault("models", []).extend(m for m in online.get("models", []) if m.get("name") not in have)
     by_name = {m["name"]: m for m in manifest.get("models", [])}
     written = []
     if bpy.context.object and bpy.context.object.mode != "OBJECT":
