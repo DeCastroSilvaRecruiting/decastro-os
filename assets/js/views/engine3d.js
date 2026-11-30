@@ -12,7 +12,7 @@ import { artImg } from '../art.js';
 import { PERSONAS, personaPortrait } from '../personas.js';
 import { RUBRIC } from '../seed.js';
 import { FLOW, STAGE_INFO, readiness, nextStage, prevStage } from '../gates.js';
-import { Renderer, skyAt, M, V, TAU, Mesh, box, hex, mt } from '../gl.js';
+import { Renderer, skyAt, M, V, TAU, Mesh, box, sphere, hex, mt } from '../gl.js';
 import * as T from '../farm-scene.js';
 import { addModels } from '../models.js';
 import { ESTATE_TOUR } from '../farm-tour.js';
@@ -23,6 +23,7 @@ const { STAGE_COLOR, STAGE_NAME, GROUPS, SEV_COLOR } = T;
 const MODULES = T.ALL_DEFS;
 export const LAYERS = [['pipeline', 'Pipeline'], ['attention', 'Needs you'], ['progress', 'Done'], ['game', 'Empire']];
 const SKIES = [['live', 'Live sky'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']];
+let discovery = null;
 
 // ---------- Model ----------
 const CAM0 = { base: 0.85, pitch: 0.85, zoom: 1, zoomT: 1, ty: 0.5, auto: false, swayAmp: 0.8, phase: 0 };
@@ -136,6 +137,24 @@ function start(canvas, overlay, panel) {
     return;
   }
   const reg = T.buildStatic(R);
+  const discoveryMarkers = GW.PLACES.map(place => {
+    const position = GW.toXYZ(place.deg, place.doorR);
+    const mesh = new Mesh();
+    sphere(mesh, [position[0], .55, position[2]], .14, 8,
+      {col:hex(place.k === 'hq' ? '#ffbe55' : '#58cfff'), mat:mt(.28,.15,.9,0)});
+    const group = R.addGroup(mesh, {pass:'opaque', shadow:false, tag:'discovery'});
+    group.hidden = true;
+    return {place, position, group};
+  });
+  const discoveryButton = document.createElement('button');
+  discoveryButton.className = 'btn sm';
+  discoveryButton.dataset.act = 'startDiscovery';
+  discoveryButton.textContent = 'Estate Discovery';
+  canvas.parentElement.querySelector('.farm-camera-tools')?.append(discoveryButton);
+  const discoveryStatus = document.createElement('div');
+  discoveryStatus.className = 'farm-discovery-status';
+  discoveryStatus.setAttribute('role', 'status');
+  canvas.parentElement.append(discoveryStatus);
   const ambient=T.buildAmbient(R),motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
   // Farmhouse and its ground-level entrance are part of the farm scene.
   const slots = T.buildDistricts(R, store.get()); GW.setIslands(slots);
@@ -254,6 +273,29 @@ function start(canvas, overlay, panel) {
       cam.base=j.from.base+(j.to.base-j.from.base)*e;cam.pitch=j.from.pitch+(j.to.pitch-j.from.pitch)*e;cam.zoom=cam.zoomT=j.from.zoom+(j.to.zoom-j.from.zoom)*e;
       cam.tt=cam.tc=j.from.target.map((v,i)=>v+(j.to.target[i]-v)*e);if(u===1)cameraJourney=null;
     }
+    if (P && discovery && !characterView) {
+      const player = gameRT.chars[activeId()].pos;
+      for (const {place, position} of discoveryMarkers) {
+        if (Math.hypot(player[0] - position[0], player[2] - position[2]) > .68) continue;
+        if (place.k !== 'hq') discovery.visited.add(place.k);
+        else if (discovery.visited.size === discoveryMarkers.length - 1) discovery.complete = true;
+      }
+    }
+    const countFound = discovery?.visited.size ?? 0;
+    const totalMarkers = discoveryMarkers.length - 1;
+    for (const {place, group} of discoveryMarkers) {
+      group.hidden = !P || !discovery || discovery.complete || characterView ||
+        (place.k === 'hq' ? countFound !== totalMarkers : discovery.visited.has(place.k));
+      if (!group.hidden) group.model[13] = motionPreference.matches ? 0 : Math.sin(now / 430) * .09;
+    }
+    if (discoveryStatus) {
+      const message = !discovery || !P || characterView ? '' : discovery.complete
+        ? 'Estate Discovery complete. All landmarks visited.'
+        : countFound === totalMarkers ? 'All landmarks visited. Follow the gold beacon back to Venture HQ.'
+        : `Estate Discovery · ${countFound}/${totalMarkers} · Walk to the blue beacons.`;
+      if (discoveryStatus.textContent !== message) discoveryStatus.textContent = message;
+    }
+
     // ---- camera
     if (cam.auto && !P && !drag.on && now - lastInteract > 3500) cam.phase += dt * 0.00022;
     cam.zoom += (cam.zoomT - cam.zoom) * (1 - Math.exp(-dt * 0.005));
@@ -827,6 +869,15 @@ export default {
     if (canvas && overlay && panel) start(canvas, overlay, panel);
   },
   actions: {
+    startDiscovery() {
+      discovery = {visited: new Set(), complete: false};
+      setTower({play:true, sky:'dusk'});
+      characterView = false;
+      tourIndex = null;
+      loop?.setPlay(true);
+      const play = document.querySelector('.eng-play');
+      if (play) { play.textContent = '■ Exit game'; play.classList.add('on'); }
+    },
     exploreAs(el) {
       store.update(s=>{s.settings.game={...(s.settings.game||{}),active:el.dataset.id};},{render:false});
       setTower({play:true});characterView=false;selected={kind:'core',id:null};loop?.setPlay(true);

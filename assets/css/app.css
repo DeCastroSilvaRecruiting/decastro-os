@@ -600,6 +600,8 @@ a:focus-visible,button:focus-visible,select:focus-visible { outline: 2px solid v
 .farm-camera-tools { position:absolute; z-index:3; top:12px; left:12px; display:flex; gap:4px; flex-wrap:wrap; padding:5px; border:1px solid #ffffff28; border-radius:6px; background:#16271de6; backdrop-filter:blur(10px); max-width:calc(100% - 24px); }
 .farm-camera-tools .btn { border:0; color:#e8e8db; background:transparent; }
 .farm-camera-tools .btn:hover,.farm-camera-tools .btn[aria-pressed="true"] { background:#ffffff20; }
+.farm-discovery-status { position:absolute; z-index:3; bottom:16px; left:16px; max-width:calc(100% - 32px); padding:8px 12px; color:#fff; background:#142631ed; border:1px solid #58cfff66; border-radius:6px; pointer-events:none; }
+.farm-discovery-status:empty { display:none; }
 .eng-layers { border-radius:6px; background:#16271de6; }
 .eng-panel { padding:20px; border-radius:8px; scrollbar-width:thin; }
 .eng-panel .eng-head h2 { font-size:29px; }

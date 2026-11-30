@@ -2,6 +2,12 @@
   "version": 1,
   "models": [
     {
+      "name": "estate-dusk-details",
+      "file": "estate-dusk-details.glb",
+      "pos": [0, 0, 0],
+      "shadow": true
+    },
+    {
       "name": "farm-dam",
       "file": "farm-dam.glb",
       "pos": [
