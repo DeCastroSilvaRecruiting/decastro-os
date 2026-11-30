@@ -211,6 +211,7 @@ uniform vec3 uFocus; uniform float uCut;
 uniform sampler2DShadow uShadow;
 uniform sampler2D uPortrait; uniform float uPortraitReady;
 uniform sampler2D uScreen;
+uniform vec4 uPL[8]; uniform vec3 uPC[8]; uniform int uPLN;   // point lights: xyz position, w reach; colour
 out vec4 oCol;
 
 vec3 shade(vec3 alb, vec3 N, vec3 V, float rough, float metal, float sh, float ao){
@@ -227,6 +228,13 @@ vec3 shade(vec3 alb, vec3 N, vec3 V, float rough, float metal, float sh, float a
   vec3 R = reflect(-V,N);
   float spc = 1.-rough;
   col += skyCol(R) * F * spc*spc * ao * (0.3+0.7*metal);
+  for (int i = 0; i < 8; i++) {
+    if (i >= uPLN) break;
+    vec3 dl = uPL[i].xyz - vPos; float d2 = dot(dl,dl); vec3 l = dl*inversesqrt(max(d2,1e-6));
+    float fall = pow(clamp(1. - d2/(uPL[i].w*uPL[i].w), 0., 1.), 2.)/(1. + 6.*d2);
+    float nl = max(dot(N,l),0.); float nh = max(dot(N,normalize(l+V)),0.); float dp = nh*nh*(a2-1.)+1.;
+    col += uPC[i]*fall*(diff*nl + min(F*(a2/(3.14159*dp*dp))*0.25*nl, vec3(5.)));
+  }
   return col;
 }
 
@@ -733,7 +741,7 @@ export class Renderer {
     gl.useProgram(P.main.id); setEnv(P.main);
     this.u(P.main, 'uVP', vp); this.u(P.main, 'uSVP', svp); this.u(P.main, 'uCam', F.eye); this.u(P.main, 'uEyeV', F.eye); this.u(P.main, 'uFocus', F.focus || [0, -99, 0]); this.u(P.main, 'uCut', F.focus ? 1 : 0); this.u(P.main, 'uShadowTexel', 1 / this.shadowSize);this.u(P.main,'uShadowRadius',F.shadowRadius||27);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex); this.ui(P.main, 'uShadow', 0);
-    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.portraitTex);this.ui(P.main,'uPortrait',1);this.u(P.main,'uPortraitReady',this.portraitReady);gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.screenTex);this.ui(P.main,'uScreen',2);gl.activeTexture(gl.TEXTURE0);
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.portraitTex);this.ui(P.main,'uPortrait',1);this.u(P.main,'uPortraitReady',this.portraitReady);{const L=(F.lights||[]).slice(0,8),a4=new Float32Array(32),a3=new Float32Array(24);L.forEach((x,i)=>{a4.set([x.p[0],x.p[1],x.p[2],x.r],i*4);a3.set(x.c,i*3);});gl.uniform4fv(gl.getUniformLocation(P.main.id,'uPL'),a4);gl.uniform3fv(gl.getUniformLocation(P.main.id,'uPC'),a3);this.ui(P.main,'uPLN',L.length);}gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.screenTex);this.ui(P.main,'uScreen',2);gl.activeTexture(gl.TEXTURE0);
     const draw = (g, back) => { if(!visible(g))return; this.u(P.main, 'uModel', g.model); this.u(P.main, 'uDim', g.dim); this.u(P.main, 'uHL', g.hl); this.u(P.main, 'uOcc', g.occ); this.u(P.main, 'uPassBack', back); gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0); };
     gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
     for (const g of this.groups) if (g.pass === 'opaque') draw(g, 0);

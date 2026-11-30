@@ -15,7 +15,7 @@ import { FLOW, STAGE_INFO, readiness, nextStage, prevStage } from '../gates.js';
 import { Renderer, skyAt, M, V, TAU, Mesh, box, sphere, hex, mt } from '../gl.js';
 import * as T from '../farm-scene.js';
 import { addModels } from '../models.js';
-import { buildInterior, drawScreen } from '../interior.js';
+import { buildInterior, drawScreen, OFFICES } from '../interior.js';
 import { ESTATE_TOUR } from '../farm-tour.js';
 import { game, LEVELS } from '../empire-game.js';
 import { fxWarning, procureAlerts } from '../procure-data.js';
@@ -245,21 +245,24 @@ function start(canvas, overlay, panel) {
   }
 
   // ---------- walk-in studios ----------
-  const accentOf = (k) => (k === 'hq' ? '#e2c477' : GROUPS[GW.placeOf(k)?.group]?.color || '#6fa0d8');
+  const accentOf = (k) => OFFICES[k]?.accent || GROUPS[GW.placeOf(k)?.group]?.color || '#6fa0d8';
+  const stageCounts = () => FLOW.map((name) => ({ name, count: sc.ventures.filter((x) => x.stage === name).length }));
   function screenData(k) {
     const W0 = GW.WORKSHOPS[k] || { title: 'Venture HQ', theme: '', lessons: [] }, st = placeStat(sc, k), learned = gs().learned || {}, now = new Date(), weeks = Array(8).fill(0);
     for (const e of st.done || []) { if (!e.date) continue; const ago = Math.floor((now - new Date(e.date)) / (7 * 864e5)); if (ago >= 0 && ago < 8) weeks[7 - ago]++; }
     return { accent: accentOf(k), kind: k === 'hq' ? 'Venture HQ' : 'Workshop studio', title: W0.title, theme: W0.theme || '',
       clock: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), date: now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }).toUpperCase(),
       level: sc.G.level, needs: st.needs || [], done: (st.done || []).length, xp: Math.round(st.xp || 0), tasks: tasksAt(k).filter((x) => !x.done).length,
-      lessons: [(W0.lessons || []).filter(([id]) => learned[`${k}.${id}`]).length, (W0.lessons || []).length], weeks };
+      lessons: [(W0.lessons || []).filter(([id]) => learned[`${k}.${id}`]).length, (W0.lessons || []).length], weeks,
+      deco: OFFICES[k]?.deco, stages: stageCounts(), articles: wikiArticles.slice().sort((a, b) => String(b.updated || '').localeCompare(String(a.updated || ''))).map((a) => a.title).slice(0, 14),
+      entities: (store.get().entities || []).map((e) => e.name).filter(Boolean).slice(0, 4) };
   }
   function enterStudio(k) {
     if (!GW.WORKSHOPS[k]) return;
     tourIndex = null; characterView = false; cameraJourney = null;
     const pillars = GW.PLACES.filter((p) => p.k !== 'hq').map((p) => ({ h: placeStat(sc, p.k).needs.length * 0.06, on: p.k === k }));
-    const scene = buildInterior(R, { accent: accentOf(k), pillars });
-    interior = { k, scene, canvas: document.createElement('canvas'), drawn: -1e9, cam: { yaw: Math.PI / 2, pitch: 0.16, dist: 2.7, distT: 2.7 } };
+    const scene = buildInterior(R, { k, pillars, stages: stageCounts() });
+    interior = { k, scene, canvas: document.createElement('canvas'), drawn: -1e9, cam: { yaw: scene.view.yaw, pitch: scene.view.pitch, dist: scene.view.dist, distT: scene.view.dist } };
     interior.only = new Set([...scene.groups, ...avs.matthew.groups, ...avs.lizzie.groups]);
     gameRT.at = k; panel.innerHTML = panelHTML(sc);
   }
@@ -281,7 +284,7 @@ function start(canvas, overlay, panel) {
     const proj = M.persp((56 * Math.PI) / 180, W / H, 0.03, 60);
     const e = skyAt(skyHour(tw().sky));
     Object.assign(e, { groundY: -0.06, islandR: 0, uSand: [0.28, 0.34, 0.22], uFog: 0, uSunDir: V.norm([0.35, 1, 0.25]), uSunCol: [1.7, 1.66, 1.58], uAmbSky: [0.2, 0.22, 0.27], uAmbGnd: [0.07, 0.07, 0.08], bloom: 0.7, bloomThresh: 1.0, exposure: 1.0, grade: [1.0, 1.0, 1.03] });
-    try { vp = R.render({ view, proj, eye, t, motionTime: motionPreference.matches ? 0 : t, env: e, sunTarget: S.center, shadowRadius: 4.2, only: I.only }); } catch (err) { console.error(err); stop(); return; }
+    try { vp = R.render({ view, proj, eye, t, motionTime: motionPreference.matches ? 0 : t, env: e, sunTarget: S.center, shadowRadius: 4.2, only: I.only, lights: S.lights }); } catch (err) { console.error(err); stop(); return; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); hits = [];
     const title = (GW.WORKSHOPS[I.k]?.title || 'Studio'), msg = `Inside ${title} · drag to look around · scroll to zoom · Esc to step outside`;
     ctx.font = '600 11.5px Inter, system-ui, sans-serif'; const tw0 = ctx.measureText(msg).width + 24;
@@ -560,7 +563,7 @@ function start(canvas, overlay, panel) {
   overlay.addEventListener('pointermove', (e) => {
     const p = local(e);
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
-    if (drag.on && pointers.size === 2) { const [a, b] = [...pointers.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (drag.pinch) { if (interior) interior.cam.distT = Math.max(0.6, Math.min(3.2, interior.cam.distT * (drag.pinch / d))); else cam.zoomT = clampZ(cam.zoomT * (drag.pinch / d)); } drag.pinch = d; drag.moved += 10; return; }
+    if (drag.on && pointers.size === 2) { const [a, b] = [...pointers.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (drag.pinch) { if (interior) interior.cam.distT = Math.max(0.6, Math.min(4, interior.cam.distT * (drag.pinch / d))); else cam.zoomT = clampZ(cam.zoomT * (drag.pinch / d)); } drag.pinch = d; drag.moved += 10; return; }
     if (drag.on && interior) { const dx = p.x - drag.x, dy = p.y - drag.y; drag.moved += Math.abs(dx) + Math.abs(dy); interior.cam.yaw -= dx * 0.006; interior.cam.pitch = Math.max(-0.3, Math.min(0.95, interior.cam.pitch + dy * 0.005)); drag.x = p.x; drag.y = p.y; return; }
     if (interior) return;
     if (drag.on) { const dx = p.x - drag.x, dy = p.y - drag.y; drag.moved += Math.abs(dx) + Math.abs(dy); cam.base -= dx * 0.006; cam.pitch = Math.max(0.04, Math.min(1.35, cam.pitch + dy * 0.005)); drag.x = p.x; drag.y = p.y; lastInteract = performance.now(); }
@@ -586,7 +589,7 @@ function start(canvas, overlay, panel) {
   };
   overlay.addEventListener('pointerup', end); overlay.addEventListener('pointercancel', end);
   overlay.addEventListener('pointerleave', () => { hover = null; });
-  overlay.addEventListener('wheel', (e) => { cameraJourney=null; e.preventDefault(); if (interior) interior.cam.distT = Math.max(0.6, Math.min(3.2, interior.cam.distT * (1 + Math.sign(e.deltaY) * 0.09))); else cam.zoomT = clampZ(cam.zoomT * (1 + Math.sign(e.deltaY) * 0.09)); lastInteract = performance.now(); }, { passive: false });
+  overlay.addEventListener('wheel', (e) => { cameraJourney=null; e.preventDefault(); if (interior) interior.cam.distT = Math.max(0.6, Math.min(4, interior.cam.distT * (1 + Math.sign(e.deltaY) * 0.09))); else cam.zoomT = clampZ(cam.zoomT * (1 + Math.sign(e.deltaY) * 0.09)); lastInteract = performance.now(); }, { passive: false });
 
   function focusFor(s) {
     if (s.kind === 'stage') { cam.tt = T.stageCenter(s.id); cam.zoomT = s.id === 'Parked' ? 0.55 : 0.6; }
