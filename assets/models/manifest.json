@@ -17,6 +17,19 @@
       ]
     },
     {
+      "name": "island-farm",
+      "file": "island-farm.glb",
+      "pos": [
+        -0.0,
+        0.0,
+        0.0
+      ],
+      "rotY": -0.0,
+      "scale": 1,
+      "shadow": true,
+      "island": "farm"
+    },
+    {
       "name": "manor",
       "file": "manor.glb",
       "pos": [
