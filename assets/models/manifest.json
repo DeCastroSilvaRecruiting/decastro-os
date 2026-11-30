@@ -200,7 +200,7 @@
       ],
       "rotY": 0.0,
       "scale": 1,
-      "shadow": true,
+      "shadow": false,
       "hides": [
         "planting"
       ]

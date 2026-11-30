@@ -14,7 +14,7 @@
 bl_info = {
     "name": "De Castro OS Bridge",
     "author": "De Castro OS",
-    "version": (1, 1, 1),
+    "version": (1, 1, 2),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > De Castro OS",
     "description": "Export models and render art for the De Castro OS app world, and publish them to GitHub",
@@ -265,6 +265,8 @@ def export_models(report=print):
             entry["replaces"] = str(root["dcos_replaces"])
         else:
             entry.pop("replaces", None)
+        if "dcos_shadow" in root:
+            entry["shadow"] = bool(root["dcos_shadow"])
         if root.get("dcos_pass"):
             entry["pass"] = str(root["dcos_pass"])
         by_name[name] = entry

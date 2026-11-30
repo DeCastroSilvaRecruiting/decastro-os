@@ -335,6 +335,7 @@ def build_terrain(col, scatter_col, rnd):
         ps.seed = SEED
     except Exception as e:  # scatter is a nicety; never block the build
         print("Fynbos scatter skipped:", e)
+    ob["dcos_shadow"] = 0
     return tag_model(ob, hides=["terrain", "hills"])
 
 
@@ -386,6 +387,7 @@ def build_vineyards(col, rnd):
     ob = mb.make("vineyards", col, rough=0.9)
     render_only(ob, subdiv=1, displace=0.05, size=0.08)
     print(f"Vineyards: {rows} rows")
+    ob["dcos_shadow"] = 0
     return tag_model(ob, hides=["planting"])
 
 
@@ -425,7 +427,7 @@ def oak(mb, x, y, s, rnd, pine=False):
     hi, lo = (lin("#5c6f3c"), lin("#2f3f25")) if not pine else (lin("#4f6438"), lin("#2b3a22"))
     for bx, by, bz, rx, ry, rz in blobs:
         bm = bmesh.new()
-        bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
+        bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
         bm.faces.ensure_lookup_table()
         hi_j, lo_j = jitter(hi, rnd, 0.1), jitter(lo, rnd, 0.1)
         for f in bm.faces:
@@ -442,18 +444,15 @@ def oak(mb, x, y, s, rnd, pine=False):
 def build_trees(col, layout, rnd):
     mb = MB()
     n = 0
-    # Oak avenue up to the manor's front door (app x = ±0.55, z from 6.7 out to 12).
-    z = 6.7
-    while z <= 12.2:
-        for xa in (-0.55, 0.55):
+    # Oak avenue along the entrance drive, beyond the lane and clear of the path the characters walk
+    # (app x = ±1.45, z from 8.7 out to 13.5), so it never stands between the camera and the walkers.
+    z = 8.7
+    while z <= 13.5:
+        for xa in (-1.45, 1.45):
             p = app_to_bl([xa, 0, z])
             oak(mb, p.x, p.y, 0.85 + rnd.random() * 0.2, rnd)
             n += 1
         z += 0.95
-    for xa, za in ((-2.6, 4.2), (2.9, 3.6)):
-        p = app_to_bl([xa, 0, za])
-        oak(mb, p.x, p.y, 1.25, rnd)
-        n += 1
     # Oaks around the werf and stone pines between the venture islands.
     tries = 0
     while n < 52 and tries < 2000:
