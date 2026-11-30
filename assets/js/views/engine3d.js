@@ -285,8 +285,8 @@ function start(canvas, overlay, panel) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); hits = [];
     const title = (GW.WORKSHOPS[I.k]?.title || 'Studio'), msg = `Inside ${title} · drag to look around · scroll to zoom · Esc to step outside`;
     ctx.font = '600 11.5px Inter, system-ui, sans-serif'; const tw0 = ctx.measureText(msg).width + 24;
-    ctx.fillStyle = 'rgba(10,14,20,0.72)'; ctx.beginPath(); ctx.roundRect?.((W - tw0) / 2, H - 42, tw0, 26, 13); ctx.fill();
-    ctx.fillStyle = '#e8e6e0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(msg, W / 2, H - 29);
+    ctx.fillStyle = 'rgba(10,14,20,0.72)'; ctx.beginPath(); ctx.roundRect?.((W - tw0) / 2, 62, tw0, 26, 13); ctx.fill();
+    ctx.fillStyle = '#e8e6e0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(msg, W / 2, 75);
     overlay.style.cursor = drag.on ? 'grabbing' : 'grab';
   }
 
