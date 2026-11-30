@@ -3,11 +3,13 @@
 import * as store from '../store.js';
 import { esc, icon, toast, copyText } from '../ui.js';
 import { ART_SLOTS, ART_STYLE } from '../art.js';
+import * as WB from '../world-build.js';
 
 let status = {};          // file -> 'mine' | 'placeholder' | 'empty'
 let placeholderSizes = null;
 let checking = false;
-const previews = {};      // file -> data URL of an image just uploaded (shown until the site republishes)
+const previews = {};
+let layout = null, liveModels = new Set();      // file -> data URL of an image just uploaded (shown until the site republishes)
 const SITE_REPO = () => (store.get().settings.art && store.get().settings.art.repo) || `${store.get().settings.github.owner || 'DeCastroSilvaRecruiting'}/decastro-os`;
 const square = (f) => /^(matthew|lizzie)\.png$/.test(f);
 const fullPrompt = (s) => `${s.prompt}. ${ART_STYLE}. ${square(s.file) ? 'Square image, 1:1. If I attach a photo, base the likeness on it.' : 'Wide landscape banner, about 12:5 (for example 1536x640), subject centred with space at the top and bottom.'} Give me a PNG.`;
@@ -15,6 +17,8 @@ const fullPrompt = (s) => `${s.prompt}. ${ART_STYLE}. ${square(s.file) ? 'Square
 async function check() {
   if (checking) return; checking = true;
   try {
+    try { layout = layout || await (await fetch('assets/models/world-layout.json', { cache: 'no-cache' })).json(); } catch { layout = { markers: [] }; }
+    try { liveModels = new Set(((await (await fetch(`assets/models/manifest.json?t=${Date.now()}`, { cache: 'no-store' })).json()).models || []).filter((m) => !m.hide).map((m) => m.name)); } catch { liveModels = new Set(); }
     if (!placeholderSizes) { try { placeholderSizes = (await (await fetch(`assets/art/placeholders.json?t=${Date.now()}`, { cache: 'no-store' })).json()).sizes || {}; } catch { placeholderSizes = {}; } }
     await Promise.all(ART_SLOTS.map(async (s) => {
       try {
@@ -46,6 +50,52 @@ function card(s, big = false) {
     </div></div>`;
 }
 
+// ---------------------------------------------------------------- the real-world build queue
+const worldState = () => (store.get().settings.art && store.get().settings.art.world) || {};
+function worldRows() {
+  const ws = worldState();
+  return WB.worldParts(layout).map((p) => ({ p, st: WB.stageOf(p, status[p.art], liveModels, ws[p.key]), log: (ws[p.key] && ws[p.key].log) || [] }));
+}
+function nextWorld(rows) {
+  const order = { build: 0, art: 1, refine: 2 };
+  return rows.slice().sort((a, b) => (order[a.st.stage] - order[b.st.stage]) || ((a.st.pass || 0) - (b.st.pass || 0)))[0];
+}
+function stepChips(st, pass) {
+  const done = { art: st.stage !== 'art', build: st.stage === 'refine' };
+  return `<div class="wb-steps"><span class="wb-step ${done.art ? 'done' : st.stage === 'art' ? 'now' : ''}">1 · Concept art</span><span class="wb-step ${done.build ? 'done' : st.stage === 'build' ? 'now' : ''}">2 · 3D build</span><span class="wb-step ${st.stage === 'refine' ? 'now' : ''}">3 · Refine${st.stage === 'refine' ? ` · pass ${pass + 1}` : ''}</span></div>`;
+}
+function worldCard(r, big = false) {
+  const { p, st } = r, pass = st.pass || 0;
+  const what = st.stage === 'art' ? `Make the concept art in ChatGPT (slot ${p.art})` : st.stage === 'build' ? 'Build it in 3D with Claude in your Blender' : `Refine: ${WB.PASSES[Math.min(pass, WB.PASSES.length - 1)].title}`;
+  const prompt = st.stage === 'art' ? null : WB.buildPrompt(p, st.stage === 'build' ? -1 : pass);
+  const thumb = status[p.art] === 'mine' ? `<img src="${previews[p.art] || `assets/art/${p.art}?v=${Date.now() % 100000}`}" alt="" style="width:100%;border-radius:8px;display:block;margin-bottom:8px">` : '';
+  return `<div class="card ${big ? 'art-next' : ''}">${big ? thumb : ''}
+    <div class="card-head"><h3>${esc(p.title)}</h3><div class="right"><span class="badge ${st.stage === 'refine' ? 'green' : st.stage === 'build' ? 'gold' : ''}">${st.stage === 'refine' ? 'Live' : st.stage === 'build' ? 'Ready to build' : 'Needs art'}</span></div></div>
+    ${stepChips(st, pass)}
+    <p class="small" style="margin:8px 0"><b>Next:</b> ${esc(what)}</p>
+    ${prompt ? `<details style="margin:0 0 8px"><summary class="small">Prompt for Claude</summary><p class="small" style="margin:6px 0 0;white-space:pre-wrap">${esc(prompt)}</p></details>` : ''}
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      ${st.stage === 'art' ? `<button class="btn sm ${big ? 'primary' : ''}" data-act="copyPrompt" data-file="${p.art}">${icon('copy')} Copy ChatGPT prompt</button><a class="btn sm" href="https://chatgpt.com/" target="_blank" rel="noopener">Open ChatGPT ${icon('arrow')}</a>`
+        : `<button class="btn sm ${big ? 'primary' : ''}" data-act="copyWorld" data-key="${p.key}">${icon('copy')} Copy prompt for Claude</button><a class="btn sm" href="https://claude.ai/new" target="_blank" rel="noopener">Open Claude ${icon('arrow')}</a>`}
+      ${st.stage === 'refine' ? `<button class="btn sm ghost" data-act="worldPassDone" data-key="${p.key}">${icon('check')} Pass done, next</button>` : ''}
+    </div>
+    ${r.log.length ? `<div class="small muted" style="margin-top:6px">${r.log.length} pass${r.log.length === 1 ? '' : 'es'} done · last ${esc(r.log[r.log.length - 1].date)}</div>` : ''}</div>`;
+}
+function worldHTML() {
+  const rows = worldRows(), next = nextWorld(rows);
+  const n = (k) => rows.filter((r) => r.st.stage === k).length;
+  return `<h2 class="mt" style="font-size:18px">Real-world build</h2>
+    <p class="small muted" style="margin:0 0 10px">Each part of the 3D world goes from concept art (ChatGPT) to a 3D build (Claude in your Blender) to refinement passes that never run out. Paste the prompt into a Claude chat that is linked to your computer with Blender open. When Claude publishes, the part shows as Live here and in the Nature Farm.</p>
+    <div class="grid g3"><div class="card kpi"><div class="label">Live in 3D</div><div class="value gold">${n('refine')}/${rows.length}</div></div><div class="card kpi"><div class="label">Ready to build</div><div class="value">${n('build')}</div><div class="delta">concept art done</div></div><div class="card kpi"><div class="label">Need concept art</div><div class="value">${n('art')}</div></div></div>
+    ${next ? `<div class="grid g2 mt">${worldCard(next, true)}<div class="card"><div class="card-head"><h3>How to run a build</h3></div><ol class="small" style="margin:0;padding-left:18px">
+      <li style="margin-bottom:6px">Open Blender on your laptop, with the De Castro OS Bridge add-on 1.2 or later.</li>
+      <li style="margin-bottom:6px">Tap <b>Copy prompt for Claude</b>, open a Claude chat linked to that computer, paste and send.</li>
+      <li style="margin-bottom:6px">Claude builds in your Blender, checks it, and publishes. Watch it happen in Blender if you like.</li>
+      <li>Refresh here: the part moves on. For refinements, tap <b>Pass done, next</b> to get the next prompt.</li></ol>
+      <p class="small muted" style="margin:10px 0 0">Concept art steers every build, so get the picture right first. A new venture island appears here as soon as it has art.</p></div></div>` : ''}
+    <details class="mt"><summary class="small"><b>All parts of the world</b> (${rows.length})</summary><div class="grid g3 mt">${rows.map((r) => worldCard(r)).join('')}</div></details>`;
+}
+
 function studioHTML() {
   const counts = { mine: 0, placeholder: 0, empty: 0 };
   ART_SLOTS.forEach((s) => { if (status[s.file]) counts[status[s.file]]++; });
@@ -58,7 +108,8 @@ function studioHTML() {
       <div class="card kpi"><div class="label">Placeholders</div><div class="value">${counts.placeholder}</div><div class="delta">drawn by Claude, ready to replace</div></div>
       <div class="card kpi"><div class="label">Empty</div><div class="value">${counts.empty}</div><div class="delta">hidden in the app until filled</div></div></div>
     ${can ? '' : `<div class="callout gold small mt">Uploads from here need the GitHub token in <a href="#/settings">Settings &amp; Sync</a> with access to <b>${esc(SITE_REPO())}</b> (Contents: read and write). Until then, use <a href="https://github.com/${esc(SITE_REPO())}/upload/main/assets/art" target="_blank" rel="noopener">Upload on GitHub</a> and name the file exactly as shown.</div>`}
-    ${next ? `<h2 class="mt" style="font-size:18px">Next in your queue</h2><div class="grid g2">${card(next, true)}<div class="card"><div class="card-head"><h3>How to do one</h3></div><ol class="small" style="margin:0;padding-left:18px">
+    ${worldHTML()}
+    ${next ? `<h2 class="mt" style="font-size:18px">Next concept art</h2><div class="grid g2">${card(next, true)}<div class="card"><div class="card-head"><h3>How to do one</h3></div><ol class="small" style="margin:0;padding-left:18px">
       <li style="margin-bottom:6px">Tap <b>Copy prompt</b>, then <b>Open ChatGPT</b> and paste it. For the portraits, attach your photo too.</li>
       <li style="margin-bottom:6px">Ask for changes until you like it, then save the image.</li>
       <li style="margin-bottom:6px">Tap <b>Upload</b> on the slot and choose the image. It is resized and committed to your site for you.</li>
@@ -101,6 +152,17 @@ export default {
     copyPrompt(el) { const s = ART_SLOTS.find((x) => x.file === el.dataset.file); copyText(fullPrompt(s)); toast('Prompt copied: paste it into ChatGPT', 'ok'); },
     copyStyle() { copyText(`For every image in this chat use this style: ${ART_STYLE}.`); toast('House style copied', 'ok'); },
     recheck() { placeholderSizes = null; check(); },
+    copyWorld(el) {
+      const r = worldRows().find((x) => x.p.key === el.dataset.key); if (!r) return;
+      copyText(WB.buildPrompt(r.p, r.st.stage === 'build' ? -1 : r.st.pass || 0));
+      toast('Prompt copied: paste it into a Claude chat linked to your computer', 'ok');
+    },
+    worldPassDone(el) {
+      const k = el.dataset.key;
+      store.update((s) => { s.settings.art ||= {}; const w = (s.settings.art.world ||= {}); const e = (w[k] ||= { pass: 0, log: [] }); e.log.push({ date: new Date().toISOString().slice(0, 10), pass: e.pass }); e.pass += 1; }, { render: false });
+      const box = document.getElementById('art-studio'); if (box) box.innerHTML = studioHTML();
+      toast('Logged. The next refinement prompt is ready', 'ok');
+    },
     async uploadArt(el) {
       const f = el.files && el.files[0], slot = el.dataset.file; if (!f) return;
       if (!store.ghConfigured()) { toast('Add your GitHub token in Settings & Sync first, or use Upload on GitHub', 'error'); window.open(`https://github.com/${SITE_REPO()}/upload/main/assets/art`, '_blank', 'noopener'); return; }

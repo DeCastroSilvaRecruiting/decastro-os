@@ -255,11 +255,19 @@ export function buildIslands(R, s) {
     const rnd = rng(1000 + sl.deg), F = frame(sl);
     islandBase(solid, sl, rnd);
     bridge(solid, glow, sl);
+    // Everything standing on the island is its own group, part "island-<theme>", so a Blender model can replace it.
+    const solidAll = solid, moversAll = movers, glassAll = glass;
+    { const solid = new Mesh(), movers = new Mesh(), glass = new Mesh();
     for (let i = 0; i < 5; i++) { const a = rnd() * TAU, r = ISLAND_RAD * (0.72 + rnd() * 0.2), p = [sl.c[0] + Math.cos(a) * r, 0, sl.c[2] + Math.sin(a) * r]; const toBridge = Math.abs(Math.atan2(Math.sin(a - sl.a - Math.PI), Math.cos(a - sl.a - Math.PI))); if (toBridge < 0.5) continue; tree(solid, p, rnd, sl.theme === 'farm' || sl.theme === 'port' ? 'palm' : rnd() < 0.5 ? 'palm' : 'cypress'); }
     construction(solid, glow, sl, F, rnd);
     if (sl.level >= 4) mainBuilding(solid, glass, sl, F, rnd);
     if (sl.level >= 5) mainBuilding(solid, glass, sl, F, rnd, 0.65, sl.theme === 'course' ? -3.6 : -2.1);
     themed(solid, movers, glass, sl, F, rnd);
+    const part = `island-${sl.theme}`;
+    R.addGroup(solid, { pass: 'opaque', shadow: true, tag: 'world', part, center: [sl.c[0], 1, sl.c[2]] });
+    if (movers.n) R.addGroup(movers, { pass: 'opaque', tag: 'world', part, center: [sl.c[0], 1, sl.c[2]] });
+    if (glass.n) R.addGroup(glass, { pass: 'glass', tag: 'world', part, center: [sl.c[0], 1, sl.c[2]] });
+    void solidAll; void moversAll; void glassAll; }
   }
   ambient(movers, rng(77));
   R.addGroup(solid, { pass: 'opaque', shadow: true, tag: 'world' });

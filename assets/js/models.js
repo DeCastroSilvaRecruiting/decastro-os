@@ -4,7 +4,9 @@
 //   { "version": 1, "models": [ { "name": "farmhouse", "file": "farmhouse.glb", "pos": [x,y,z], "rotY": deg, "scale": 1,
 //       "pass": "opaque" | "glass", "shadow": true, "hide": false,
 //       "hides": ["terrain", "planting", "pond", "hills"],   built-in farm parts this model stands in for
-//       "replaces": "module-treasury" | "vault" | "stage-Idea" } ] }   a built-in building it replaces: the original is hidden
+//       "replaces": "module-treasury" | "vault" | "stage-Idea",
+//       "island": "farm" | "atelier" | "course" | "port" | "generic" } ] }   an island model: pos/rotY are relative to the
+//   island centre with +z facing the estate, and a copy stands on every island of that theme, wherever it sits.   a built-in building it replaces: the original is hidden
 //   and the model takes over its highlights, so it still lights up when selected.
 // Positions are app world units (1 unit = 1 Blender metre; Blender's Z-up is converted to the app's Y-up on export).
 // Colours come from each material's base colour, vertex colours, or the base-colour texture sampled per vertex,
@@ -162,7 +164,15 @@ function targetList(reg, name) {
 }
 
 /** Add every manifest model to the renderer under the tag "model". Returns a report per model. Never throws. */
-export async function addModels(R, { bust = false, reg = null } = {}) {
+/** Matrix placing an island model on one island: island centre, +z turned to face the estate, then its own placement. */
+function islandMatrix(sl, e) {
+  const th = Math.atan2(-Math.cos(sl.a), -Math.sin(sl.a)), c = Math.cos(th), n = Math.sin(th);
+  const base = [c, 0, -n, 0, 0, 1, 0, 0, n, 0, c, 0, sl.c[0], 0, sl.c[2], 1], m = placement(e), o = new Array(16);
+  for (let col = 0; col < 4; col++) for (let r = 0; r < 4; r++) { let t = 0; for (let k = 0; k < 4; k++) t += base[k * 4 + r] * m[col * 4 + k]; o[col * 4 + r] = t; }
+  return o;
+}
+
+export async function addModels(R, { bust = false, reg = null, islands = [] } = {}) {
   const man = await loadManifest(bust), report = [];
   R.removeTag('model');
   const hides = new Set(), takeovers = [];
@@ -172,12 +182,21 @@ export async function addModels(R, { bust = false, reg = null } = {}) {
       const r = await fetch(`assets/models/${e.file}${bust ? `?t=${Date.now()}` : ''}`, { cache: bust ? 'no-store' : 'no-cache' });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const g = parseGLB(await r.arrayBuffer());
-      const { opaque, glass, bounds } = await gltfToMeshes(g, { extraMatrix: placement(e) });
-      const center = bounds.min.map((v, i) => (v + bounds.max[i]) / 2);
-      const gs = [R.addGroup(opaque, { pass: e.pass || 'opaque', shadow: e.shadow !== false, tag: 'model', center })];
-      if (!glass.empty) gs.push(R.addGroup(glass, { pass: 'glass', tag: 'model', center }));
+      const spots = e.island ? (islands || []).filter((sl) => sl.theme === e.island) : [null];
+      const gs = [];
+      let verts = 0, bounds = null;
+      for (const sl of spots) {
+        const res = await gltfToMeshes(g, { extraMatrix: sl ? islandMatrix(sl, e) : placement(e) });
+        const center = res.bounds.min.map((v, i) => (v + res.bounds.max[i]) / 2);
+        gs.push(R.addGroup(res.opaque, { pass: e.pass || 'opaque', shadow: e.shadow !== false, tag: 'model', center }));
+        if (!res.glass.empty) gs.push(R.addGroup(res.glass, { pass: 'glass', tag: 'model', center }));
+        verts += res.opaque.n + res.glass.n; bounds = res.bounds;
+      }
+      if (e.island && spots.length) hides.add(`island-${e.island}`);
+      const opaque = { n: verts }, glass = { n: 0 };
       (e.hides || []).forEach((h) => hides.add(h));
       if (e.replaces) takeovers.push({ name: e.replaces, groups: gs.filter(Boolean) });
+      if (e.island && !spots.length) { report.push({ name: e.name, ok: true, waiting: `no ${e.island} island yet` }); continue; }
       report.push({ name: e.name, ok: true, verts: opaque.n + glass.n, bounds });
     } catch (err) { report.push({ name: e.name, ok: false, error: String(err.message || err) }); }
   }

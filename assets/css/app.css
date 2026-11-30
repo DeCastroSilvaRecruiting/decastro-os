@@ -701,3 +701,9 @@ body:has(.farm-immersive) {overflow:hidden;}
 .la-bands .badge { min-width: 70px; text-align: center; }
 button.link { background: none; border: 0; padding: 0 2px; color: var(--gold); cursor: pointer; font: inherit; text-decoration: underline; }
 button.link.muted { color: var(--muted); text-decoration: none; }
+
+/* ---------- Real-world build queue (Art Studio) ---------- */
+.wb-steps { display: flex; gap: 6px; flex-wrap: wrap; }
+.wb-step { font-size: 11.5px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.wb-step.done { border-color: rgba(79,178,134,.5); color: var(--green); }
+.wb-step.now { border-color: var(--gold); color: var(--gold); }

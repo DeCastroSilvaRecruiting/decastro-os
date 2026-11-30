@@ -50,6 +50,12 @@ For renders only (not sent to the app): extra subdivision and displacement, fynb
 
 It is an artistic recreation: 1 Blender unit is about 10 real metres and the mountains are pulled in closer than in life. Run it again at any time; it removes its own previous build first. Your own objects are left alone.
 
+## 3c. The real-world build queue (Art Studio)
+
+Art Studio's **Real-world build** section walks every part of the world (the valley, the manor, each workshop building, each venture island) through concept art, a first 3D build and endless refinement passes. Each step gives you a prompt to paste into a Claude chat that is linked to your laptop with Blender open; Claude builds in your Blender and publishes.
+
+Island models use the custom property `dcos_island = "<theme>"` (farm, atelier, course, port, generic). Build them on any `@island-N` marker; the exporter stores their place relative to that island, and the app stands a copy on every island of that theme, wherever the venture's island ends up.
+
 ## 4. Render art
 
 1. **Add art camera** and pick the slot. The camera is sized to the slot (banners 1536×640, portraits 1024×1024).

@@ -14,7 +14,7 @@
 bl_info = {
     "name": "De Castro OS Bridge",
     "author": "De Castro OS",
-    "version": (1, 1, 4),
+    "version": (1, 2, 0),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > De Castro OS",
     "description": "Export models and render art for the De Castro OS app world, and publish them to GitHub",
@@ -196,6 +196,21 @@ def setup_scene(report=print):
     return n
 
 
+def island_local(app_pos, turn_deg):
+    layout = read_json("assets/models/world-layout.json") or {}
+    isl = [m for m in layout.get("markers", []) if m.get("kind") == "island"]
+    if not isl:
+        return app_pos, round(turn_deg, 2)
+    mk = min(isl, key=lambda m: (m["pos"][0] - app_pos[0]) ** 2 + (m["pos"][2] - app_pos[2]) ** 2)
+    a = math.radians(mk["deg"])
+    th = math.atan2(-math.cos(a), -math.sin(a))
+    dx, dz = app_pos[0] - mk["pos"][0], app_pos[2] - mk["pos"][2]
+    c, n = math.cos(th), math.sin(th)
+    # inverse of the app's Ry(th): x = c*dx - n*dz, z = n*dx + c*dz
+    lx, lz = c * dx - n * dz, n * dx + c * dz
+    return [round(lx, 4), round(app_pos[1], 4), round(lz, 4)], round(turn_deg - math.degrees(th), 2)
+
+
 def gltf_export(path):
     """Export the selection as .glb, with painted colours. Options differ between Blender versions, so fall back gracefully."""
     base = dict(filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_apply=True,
@@ -254,6 +269,14 @@ def export_models(report=print):
             root.rotation_mode = mode
         entry = by_name.get(name, {"name": name})
         entry.update({"file": f"{name}.glb", "pos": blender_to_app(loc), "rotY": round(math.degrees(turn), 2), "scale": 1})
+        theme = str(root.get("dcos_island", "")).strip()
+        if theme:
+            # Island model: store its place relative to the nearest island marker (+z facing the estate), so the app
+            # can stand it on whichever island that venture gets.
+            entry["island"] = theme
+            entry["pos"], entry["rotY"] = island_local(blender_to_app(loc), math.degrees(turn))
+        else:
+            entry.pop("island", None)
         entry.setdefault("shadow", True)
         # Custom properties on the object steer how the app uses it (set by the Franschhoek builder, or by hand).
         hides = [h.strip() for h in str(root.get("dcos_hides", "")).split(",") if h.strip()]
