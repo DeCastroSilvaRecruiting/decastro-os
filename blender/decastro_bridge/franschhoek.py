@@ -62,7 +62,8 @@ class MB:
     """Collects vertices, faces and a colour per corner, then makes one object with a painted material."""
 
     def __init__(self):
-        self.v, self.f, self.c = [], [], []
+        self.v, self.f, self.c, self.m = [], [], [], []
+        self.mat = "paint"  # material for the faces added next (see MATERIALS)
 
     def face(self, pts, col):
         base = len(self.v)
@@ -70,6 +71,7 @@ class MB:
         self.f.append(tuple(range(base, base + len(pts))))
         cols = col if isinstance(col, list) else [col] * len(pts)
         self.c.extend(cols)
+        self.m.append(self.mat)
 
     def box(self, c, s, col, rot=0.0):
         cx, cy, cz = c
@@ -115,10 +117,12 @@ class MB:
             self.face([(x1, y1, ze - thick), (x1, y0, ze - thick), (x1, y0, ze), (x1, y1, ze)], dark)
             self.face([(x0, y0, ze - thick), (x0, y1, ze - thick), (x0, y1, ze), (x0, y0, ze)], dark)
 
-    def make(self, name, coll, rough=0.85, smooth=False, mat_name=None):
+    def make(self, name, coll, rough=0.85, smooth=False, mat_name=None, split=0.0):
         me = bpy.data.meshes.new(name)
         me.from_pydata(self.v, [], self.f)
         me.update()
+        keys = list(dict.fromkeys(self.m))
+        me.polygons.foreach_set("material_index", [keys.index(k) for k in self.m])
         attr = me.color_attributes.new(name="Col", type="FLOAT_COLOR", domain="CORNER")
         flat = []
         for c in self.c:
@@ -128,6 +132,12 @@ class MB:
         bm = bmesh.new()
         bm.from_mesh(me)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        # Split long edges so baked shading (ambient occlusion) has vertices to land on.
+        for _ in range(4 if split else 0):
+            long = [e for e in bm.edges if e.calc_length() > split]
+            if not long:
+                break
+            bmesh.ops.subdivide_edges(bm, edges=long, cuts=1, use_grid_fill=True)
         bm.to_mesh(me)
         bm.free()
         attr = me.color_attributes.get("Col")
@@ -141,7 +151,8 @@ class MB:
         ob = bpy.data.objects.new(name, me)
         ob[TAG] = 1
         coll.objects.link(ob)
-        ob.data.materials.append(painted(mat_name or f"FH {name}", rough))
+        for k in keys:
+            ob.data.materials.append(painted(mat_name or f"FH {name}", rough) if k == "paint" else material(k))
         return ob
 
 
@@ -173,6 +184,90 @@ def painted(name, rough=0.85, disp=0.0):
     links.new(tex.outputs["Fac"], bump.inputs["Height"])
     links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
     return m
+
+
+# Material names the app reads (assets/js/models.js): plaster, thatch, timber, bark, stone, paving, leaves, meadow,
+# water get the app's matching surface shading; glass is glossy, metal metallic, lamp glows warm after dusk.
+MATERIALS = {
+    "plaster": (0.92, 0.0), "thatch": (0.95, 0.0), "timber": (0.6, 0.0), "bark": (0.9, 0.0), "stone": (0.85, 0.0),
+    "paving": (0.9, 0.0), "leaves": (0.85, 0.0), "meadow": (1.0, 0.0), "water": (0.05, 0.0), "glass": (0.08, 0.0),
+    "metal": (0.35, 1.0), "lamp": (0.5, 0.0),
+}
+
+
+def material(key):
+    name = f"DC {key}"
+    m = bpy.data.materials.get(name)
+    if m:
+        return m
+    rough, metal = MATERIALS.get(key, (0.85, 0.0))
+    m = painted(name, rough)
+    try:
+        b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        b.inputs["Metallic"].default_value = metal
+        if key == "lamp":
+            b.inputs["Emission Color"].default_value = (1.0, 0.62, 0.3, 1)
+            b.inputs["Emission Strength"].default_value = 1.2
+    except Exception:
+        pass
+    return m
+
+
+def bake_ao(objs, report=print, distance=0.45, samples=24):
+    """Bake ambient occlusion into each model's painted colours: soft contact shadows under eaves, trees and in corners,
+    which the app then shows without any extra cost."""
+    sc = bpy.context.scene
+    prev = sc.render.engine
+    sc.render.engine = "CYCLES"
+    try:
+        sc.cycles.samples = samples
+        sc.render.bake.target = "VERTEX_COLORS"
+        if sc.world:
+            sc.world.light_settings.distance = distance
+    except Exception as e:
+        report(f"AO bake unavailable: {e}")
+        sc.render.engine = prev
+        return
+    done = 0
+    for ob in objs:
+        if ob is None or ob.type != "MESH" or ob.get("dcos_ao"):
+            continue
+        me = ob.data
+        col = me.color_attributes.get("Col")
+        if not col:
+            continue
+        ao = me.color_attributes.get("AO") or me.color_attributes.new(name="AO", type="FLOAT_COLOR", domain="CORNER")
+        try:
+            me.color_attributes.active_color = ao
+            bpy.ops.object.select_all(action="DESELECT")
+            ob.hide_set(False)
+            ob.select_set(True)
+            bpy.context.view_layer.objects.active = ob
+            bpy.ops.object.bake(type="AO")
+            n = len(me.loops)
+            c, a = [0.0] * (4 * n), [0.0] * (4 * n)
+            col.data.foreach_get("color", c)
+            ao.data.foreach_get("color", a)
+            for i in range(n):
+                k = 0.38 + 0.62 * a[i * 4]
+                c[i * 4] *= k
+                c[i * 4 + 1] *= k
+                c[i * 4 + 2] *= k
+            col.data.foreach_set("color", c)
+            ob["dcos_ao"] = 1
+            done += 1
+        except Exception as e:
+            report(f"AO bake skipped {ob.name}: {e}")
+        finally:
+            if me.color_attributes.get("AO"):
+                me.color_attributes.remove(me.color_attributes["AO"])
+            try:
+                me.color_attributes.active_color = me.color_attributes["Col"]
+                me.color_attributes.render_color_index = me.color_attributes.find("Col")
+            except Exception:
+                pass
+    sc.render.engine = prev
+    report(f"Baked shading into {done} models")
 
 
 def tag_model(ob, hides=None, replaces=None, rot=0.0, loc=(0, 0, 0)):
@@ -306,7 +401,7 @@ def build_terrain(col, scatter_col, rnd):
     ob = bpy.data.objects.new("valley-terrain", me)
     ob[TAG] = 1
     col.objects.link(ob)
-    me.materials.append(painted("FH Terrain", 0.95))
+    me.materials.append(material("meadow"))
     vg = ob.vertex_groups.new(name="fynbos")
     for i, w in enumerate(fyn):
         if w > 0.02:
@@ -409,6 +504,7 @@ def vine_row(mb, a, b, green, dark, rnd, segs=3, half=0.065, low=0.05, high=0.19
             q = [(x0 + nx * side, y0 + ny * side, z0 + low), (x1 + nx * side, y1 + ny * side, z1 + low), (x1, y1, z1 + high), (x0, y0, z0 + high)]
             if side == -1:
                 q = [q[1], q[0], q[3], q[2]]
+            mb.mat = "leaves"
             mb.face(q, [dark, dark, top, top])
 
 
@@ -416,6 +512,7 @@ def oak(mb, x, y, s, rnd, pine=False):
     z = height(x, y)
     bark = lin("#4b3c2e")
     th, tr = (0.95 if pine else 0.45) * s, 0.06 * s
+    mb.mat = "bark"
     for k in range(6):
         a0, a1 = k * math.pi / 3, (k + 1) * math.pi / 3
         p = lambda a, zz, rr: (x + math.cos(a) * rr, y + math.sin(a) * rr, zz)
@@ -423,7 +520,10 @@ def oak(mb, x, y, s, rnd, pine=False):
     blobs = [(0, 0, th + 0.25 * s, 0.75 * s, 0.75 * s, 0.22 * s)] if pine else [
         (0, 0, th + 0.35 * s, 0.55 * s, 0.55 * s, 0.42 * s),
         (0.3 * s, 0.1 * s, th + 0.2 * s, 0.4 * s, 0.4 * s, 0.32 * s),
-        (-0.25 * s, -0.2 * s, th + 0.25 * s, 0.42 * s, 0.4 * s, 0.34 * s)]
+        (-0.25 * s, -0.2 * s, th + 0.25 * s, 0.42 * s, 0.4 * s, 0.34 * s),
+        (0.05 * s, 0.32 * s, th + 0.3 * s, 0.36 * s, 0.34 * s, 0.3 * s),
+        (-0.1 * s, -0.05 * s, th + 0.62 * s, 0.36 * s, 0.36 * s, 0.26 * s)]
+    mb.mat = "leaves"
     hi, lo = (lin("#5c6f3c"), lin("#2f3f25")) if not pine else (lin("#4f6438"), lin("#2b3a22"))
     for bx, by, bz, rx, ry, rz in blobs:
         bm = bmesh.new()
@@ -463,18 +563,20 @@ def build_trees(col, layout, rnd):
         p = app_to_bl([ax, 0, az])
         oak(mb, p.x, p.y, rnd.uniform(0.8, 1.15), rnd, pine)
         n += 1
-    ob = mb.make("oak-trees", col, rough=0.95)
+    ob = mb.make("oak-trees", col, rough=0.95, split=0.5)
     render_only(ob, subdiv=1, displace=0.06, size=0.15)
     print(f"Trees: {n}")
     return tag_model(ob, hides=["planting"])
 
 
 # ------------------------------------------------------------------ Cape Dutch buildings
-WHITE, PLINTH, GREEN, GLASS, STOEP, DOOR = (lin(h) for h in ("#f1eee6", "#d6cfc1", "#3d5a3c", "#2e3838", "#c8b9a2", "#5a4330"))
+WHITE, PLINTH, GREEN, GLASS, STOEP, DOOR = (lin(h) for h in ("#f1eee6", "#a59d90", "#3d5a3c", "#1f2a2c", "#c8b9a2", "#5a4330"))
+SILL, BRASS, IRON, LAMP, FRAME = (lin(h) for h in ("#e4ded2", "#b08a4a", "#24262a", "#ffd9a0", "#fbf9f4"))
+darker = lambda c, k=0.8: tuple(x * k for x in c)
 
 
 def thatch(rnd):
-    return jitter(lin("#6f6046"), rnd, 0.08)
+    return jitter(lin("#7a6a4c"), rnd, 0.08)
 
 
 def holbol(w, ze, zr, extra=0.18):
@@ -485,50 +587,176 @@ def holbol(w, ze, zr, extra=0.18):
     return half + [(-u, v) for u, v in reversed(half)]
 
 
-def window(mb, x, y, z, facing=-1, w=0.16, h=0.24):
-    d = 0.02 * facing
-    mb.box((x, y + d, z), (w + 0.04, 0.02, h + 0.04), WHITE)
-    mb.box((x, y + d * 1.6, z), (w, 0.012, h), GLASS)
-    for s in (-1, 1):
-        mb.box((x + s * (w / 2 + 0.045), y + d * 1.2, z), (0.07, 0.015, h + 0.02), GREEN)
+def gable(mb, w, ze, zr, extra, plane, offset, facing, depth=0.06):
+    """A whitewashed holbol gable with a moulded rim standing proud of the wall."""
+    mb.mat = "plaster"
+    pts = holbol(w, ze, zr, extra)
+    mb.extrude(pts, plane, offset, depth, WHITE)
+    cx = 0.0
+    rim = [(cx + (u - cx) * 1.045, ze + (v - ze) * 1.03) for u, v in pts]
+    mb.extrude(rim, plane, offset - facing * (depth / 2 + 0.008), 0.016, darker(WHITE, 0.93))
+
+
+def shutter(mb, x, y, z, w, h, facing):
+    mb.mat = "timber"
+    mb.box((x, y + 0.016 * facing, z), (w, 0.012, h), GREEN)
+    for k in range(6):  # louvres
+        mb.box((x, y + 0.026 * facing, z - h / 2 + (k + 0.5) * h / 6), (w * 0.84, 0.007, h / 6 * 0.42), darker(GREEN, 0.8))
+
+
+def window(mb, x, y, z, facing=-1, w=0.16, h=0.24, shutters=True):
+    """Sash window set into the wall: glazing, frame, glazing bars, a sill and louvred shutters."""
+    t = 0.018
+    mb.mat = "glass"
+    mb.box((x, y + 0.006 * facing, z), (w, 0.01, h), GLASS)
+    mb.mat = "timber"
+    for sx in (-1, 1):
+        mb.box((x + sx * (w / 2 + t / 2), y + 0.014 * facing, z), (t, 0.026, h + 2 * t), FRAME)
+    for sz in (-1, 1):
+        mb.box((x, y + 0.014 * facing, z + sz * (h / 2 + t / 2)), (w + 2 * t, 0.026, t), FRAME)
+    mb.box((x, y + 0.013 * facing, z), (0.008, 0.012, h), FRAME)
+    for f in (-1 / 6, 1 / 6):
+        mb.box((x, y + 0.013 * facing, z + f * h), (w, 0.012, 0.008), FRAME)
+    mb.mat = "plaster"
+    mb.box((x, y + 0.026 * facing, z - h / 2 - t - 0.01), (w + 0.07, 0.05, 0.022), SILL)
+    if shutters:
+        for sd in (-1, 1):
+            shutter(mb, x + sd * (w / 2 + t + 0.042), y, z, 0.075, h + 0.02, facing)
+
+
+def door(mb, x, y, z0, facing=-1, w=0.18, h=0.28, lanterns=True):
+    """Stable door with raised panels, frame, fanlight, a stone step and wall lanterns either side."""
+    mb.mat = "timber"
+    for sx in (-1, 1):
+        mb.box((x + sx * (w / 2 + 0.012), y + 0.014 * facing, z0 + h / 2 + 0.03), (0.024, 0.03, h + 0.08), FRAME)
+    mb.box((x, y + 0.014 * facing, z0 + h + 0.083), (w + 0.05, 0.03, 0.024), FRAME)
+    mb.box((x, y + 0.008 * facing, z0 + h / 2), (w, 0.016, h), DOOR)
+    for pz in (0.26, 0.74):
+        for sx in (-1, 1):
+            mb.box((x + sx * w * 0.22, y + 0.017 * facing, z0 + h * pz), (w * 0.34, 0.008, h * 0.34), darker(DOOR, 1.18))
+    mb.box((x, y + 0.017 * facing, z0 + h * 0.5), (w, 0.009, 0.01), darker(DOOR, 0.7))
+    mb.mat = "metal"
+    mb.box((x + w * 0.36, y + 0.022 * facing, z0 + h * 0.48), (0.012, 0.012, 0.03), BRASS)
+    mb.mat = "glass"
+    mb.box((x, y + 0.008 * facing, z0 + h + 0.035), (w, 0.012, 0.07), GLASS)
+    mb.mat = "timber"
+    for k in (-1, 0, 1):
+        mb.box((x + k * w * 0.25, y + 0.013 * facing, z0 + h + 0.035), (0.008, 0.012, 0.07), FRAME)
+    mb.mat = "stone"
+    mb.box((x, y + 0.06 * facing, z0 + 0.008), (w + 0.14, 0.12, 0.016), darker(SILL, 0.85))
+    if lanterns:
+        for sx in (-1, 1):
+            lx, lz = x + sx * (w / 2 + 0.1), z0 + h * 0.85
+            mb.mat = "metal"
+            mb.box((lx, y + 0.02 * facing, lz), (0.012, 0.04, 0.012), IRON)
+            mb.box((lx, y + 0.045 * facing, lz + 0.04), (0.05, 0.05, 0.012), IRON)
+            mb.box((lx, y + 0.045 * facing, lz - 0.032), (0.04, 0.04, 0.01), IRON)
+            mb.mat = "lamp"
+            mb.box((lx, y + 0.045 * facing, lz + 0.004), (0.034, 0.034, 0.06), LAMP)
+
+
+def thatch_roof(mb, L, D, ze, zr, col, over=0.1, thick=0.075, axis="X", cx=0.0, cy=0.0):
+    """Thick reed thatch: overhanging eaves, two raised courses on each slope and a rounded ridge cap."""
+    mb.mat = "thatch"
+    hv = D / 2
+    k = (zr - ze) / hv
+    ve = hv + over
+    zl = ze - k * over  # eave height after the overhang
+    u0, u1 = -L / 2 - 0.02, L / 2 + 0.02
+
+    def P(u, v, z):
+        return (cx + u, cy + v, z) if axis == "X" else (cx + v, cy + u, z)
+
+    def Q(pts):
+        mb.face([P(*p) for p in pts], col)
+
+    under = darker(col, 0.62)
+    for sgn in (-1, 1):
+        vv = sgn * ve
+        top = [(u0, vv, zl + thick), (u1, vv, zl + thick), (u1, 0, zr + thick), (u0, 0, zr + thick)]
+        bot = [(u0, vv, zl), (u1, vv, zl), (u1, 0, zr), (u0, 0, zr)]
+        Q(top if sgn < 0 else top[::-1])
+        mb.face([P(*p) for p in (bot[::-1] if sgn < 0 else bot)], under)
+        mb.face([P(u0, vv, zl), P(u1, vv, zl), P(u1, vv, zl + thick), P(u0, vv, zl + thick)], darker(col, 0.72))  # eave edge
+        for t in (0.34, 0.66):  # raised courses
+            va, vb = vv * (1 - t), vv * (1 - t - 0.07)
+            za, zb = zl + (zr - zl) * t + thick, zl + (zr - zl) * (t + 0.07) + thick
+            lift = 0.014
+            mb.face([P(u0, va, za + lift), P(u1, va, za + lift), P(u1, vb, zb + lift), P(u0, vb, zb + lift)], darker(col, 1.06))
+            mb.face([P(u0, va, za), P(u1, va, za), P(u1, va, za + lift), P(u0, va, za + lift)], darker(col, 0.66))
+    for uu in (u0, u1):  # roof ends (mostly behind the gables)
+        mb.face([P(uu, -ve, zl), P(uu, -ve, zl + thick), P(uu, 0, zr + thick), P(uu, ve, zl + thick), P(uu, ve, zl), P(uu, 0, zr)], under)
+    # rounded ridge cap
+    for a0 in range(6):
+        a, b2 = math.pi * a0 / 6, math.pi * (a0 + 1) / 6
+        r = 0.045
+        mb.face([P(u0, -math.cos(a) * r, zr + thick + math.sin(a) * r * 0.8), P(u1, -math.cos(a) * r, zr + thick + math.sin(a) * r * 0.8),
+                 P(u1, -math.cos(b2) * r, zr + thick + math.sin(b2) * r * 0.8), P(u0, -math.cos(b2) * r, zr + thick + math.sin(b2) * r * 0.8)], darker(col, 0.78))
+
+
+def walls(mb, L, D, H, base, cx=0.0, cy=0.0, col=WHITE):
+    mb.mat = "stone"
+    mb.box((cx, cy, base / 2), (L + 0.06, D + 0.06, base), PLINTH)
+    mb.mat = "plaster"
+    mb.box((cx, cy, base + H / 2), (L, D, H), col)
+    mb.box((cx, cy, base + H - 0.012), (L + 0.025, D + 0.025, 0.026), darker(col, 0.97))  # eave moulding
+
+
+def chimney(mb, x, y, z, h=0.3):
+    mb.mat = "plaster"
+    mb.box((x, y, z + h / 2), (0.14, 0.14, h), WHITE)
+    mb.box((x, y, z + h + 0.015), (0.18, 0.18, 0.03), darker(WHITE, 0.92))
+    mb.mat = "stone"
+    mb.box((x, y, z + h + 0.045), (0.07, 0.07, 0.03), IRON)
+
+
+def stoep(mb, cx, fy, width, depth=0.4, height=0.06, facing=-1):
+    mb.mat = "paving"
+    yc = fy + facing * depth / 2
+    mb.box((cx, yc, height / 2), (width, depth, height), STOEP)
+    mb.box((cx, fy + facing * (depth + 0.06), height / 4), (0.5, 0.12, height / 2), darker(STOEP, 0.92))  # step
+    mb.mat = "plaster"
+    for sx in (-1, 1):
+        mb.box((cx + sx * (width / 2 - 0.03), yc, height + 0.05), (0.06, depth, 0.1), WHITE)  # low stoep walls / benches
+    mb.mat = "leaves"
+    for sx in (-1, 1):  # potted plants at the step
+        px = cx + sx * 0.32
+        mb.mat = "stone"
+        mb.box((px, fy + facing * (depth - 0.05), height + 0.04), (0.07, 0.07, 0.08), lin("#9a6b4f"))
+        mb.mat = "leaves"
+        mb.box((px, fy + facing * (depth - 0.05), height + 0.12), (0.09, 0.09, 0.08), lin("#4d6b3a"))
 
 
 def manor(col, rnd):
     mb = MB()
     L, D, H, base = 2.7, 0.95, 0.42, 0.06
     ze, zr = base + H, base + H + 0.55
-    mb.box((0, 0, base / 2), (L + 0.08, D + 0.08, base), PLINTH)
-    mb.box((0, 0, base + H / 2), (L, D, H), WHITE)
-    mb.gable_roof(-L / 2, L / 2, -D / 2 - 0.08, D / 2 + 0.08, ze, zr, thatch(rnd))
-    for sx in (-1, 1):  # end gables
-        mb.extrude(holbol(D + 0.04, ze - 0.02, zr, 0.1), "YZ", sx * (L / 2 + 0.02), 0.06, WHITE)
-        mb.box((sx * 1.0, 0, zr + 0.06), (0.14, 0.14, 0.3), WHITE)  # chimneys
-    # Front facade (faces Blender -y = the app's +z): central holbol gable over the door.
+    th = thatch(rnd)
+    walls(mb, L, D, H, base)
+    thatch_roof(mb, L, D, ze, zr, th, over=0.1)
+    for sx in (-1, 1):  # end gables and chimneys
+        gable(mb, D + 0.04, ze - 0.02, zr, 0.1, "YZ", sx * (L / 2 + 0.02), sx)
+        chimney(mb, sx * 1.05, 0, zr - 0.05, 0.34)
     fy = -D / 2
-    gpts = [(u, v) for u, v in holbol(0.9, ze - 0.05, zr + 0.12, 0.2)]
-    mb.extrude(gpts, "XZ", fy - 0.04, 0.08, WHITE)
-    mb.box((0, fy - 0.07, base + 0.17), (0.22, 0.02, 0.32), GREEN)  # front door
-    mb.box((0, fy - 0.075, base + 0.37), (0.24, 0.02, 0.08), GLASS)  # fanlight
-    window(mb, 0, fy - 0.075, ze + 0.2, -1, 0.12, 0.14)  # gable loft window
+    gable(mb, 0.95, ze - 0.05, zr + 0.12, 0.22, "XZ", fy - 0.04, -1, 0.08)  # central front gable over the door
+    door(mb, 0, fy, base, -1, 0.22, 0.32)
+    window(mb, 0, fy - 0.08, ze + 0.22, -1, 0.12, 0.14, shutters=False)  # gable loft window
     for x in (-1.05, -0.55, 0.55, 1.05):
         window(mb, x, fy, base + 0.22, -1)
-    # Rear wing (T-plan) towards the beds (Blender +y).
+    # rear wing (T-plan) towards the beds
     RW, RL = 0.9, 1.0
     y0, y1 = D / 2, D / 2 + RL
-    mb.box((0, (y0 + y1) / 2, base / 2), (RW + 0.08, RL, base), PLINTH)
-    mb.box((0, (y0 + y1) / 2, base + H / 2), (RW, RL, H), WHITE)
-    mb.gable_roof(-RW / 2 - 0.08, RW / 2 + 0.08, y0, y1, ze, zr - 0.05, thatch(rnd), axis="Y")
-    mb.extrude(holbol(RW + 0.04, ze - 0.02, zr - 0.05, 0.1), "XZ", y1 + 0.02, 0.06, WHITE)
+    walls(mb, RW, RL, H, base, 0, (y0 + y1) / 2)
+    thatch_roof(mb, RL, RW, ze, zr - 0.05, th, over=0.09, axis="Y", cy=(y0 + y1) / 2)
+    gable(mb, RW + 0.04, ze - 0.02, zr - 0.05, 0.1, "XZ", y1 + 0.02, 1)
     for y in (y0 + 0.3, y0 + 0.7):
         for sx in (-1, 1):
-            mb.box((sx * (RW / 2 + 0.01), y, base + 0.22), (0.02, 0.16, 0.24), GLASS)
+            mb.mat = "glass"
+            mb.box((sx * (RW / 2 + 0.006), y, base + 0.22), (0.012, 0.16, 0.24), GLASS)
     for x in (-0.9, 0.9):
         window(mb, x, D / 2, base + 0.22, 1)
-    # Stoep (front terrace) with low benches at each end.
-    mb.box((0, fy - 0.32, 0.03), (1.9, 0.5, 0.06), STOEP)
-    for sx in (-1, 1):
-        mb.box((sx * 0.92, fy - 0.32, 0.1), (0.06, 0.5, 0.1), WHITE)
-    ob = mb.make("manor", col, rough=0.8)
+    stoep(mb, 0, fy, 1.9, 0.45)
+    ob = mb.make("manor", col, rough=0.8, split=0.22)
     return tag_model(ob, replaces="vault", loc=app_to_bl([0, 0, 2.55]))
 
 
@@ -536,23 +764,33 @@ def cottage(name, col, rnd, big=False):
     mb = MB()
     L, D, H, base = (2.0, 1.0, 0.5, 0.06) if big else (1.4, 0.75, 0.36, 0.05)
     ze, zr = base + H, base + H + (0.5 if big else 0.42)
-    walls = WHITE if not big else lin("#ece6d8")
-    mb.box((0, 0, base / 2), (L + 0.06, D + 0.06, base), PLINTH)
-    mb.box((0, 0, base + H / 2), (L, D, H), walls)
-    mb.gable_roof(-L / 2, L / 2, -D / 2 - 0.07, D / 2 + 0.07, ze, zr, thatch(rnd))
+    wc = WHITE if not big else lin("#ece6d8")
+    th = thatch(rnd)
+    walls(mb, L, D, H, base, col=wc)
+    thatch_roof(mb, L, D, ze, zr, th, over=0.09 if big else 0.08, thick=0.08 if big else 0.065)
     for sx in (-1, 1):
-        mb.extrude(holbol(D + 0.03, ze - 0.02, zr, 0.06), "YZ", sx * (L / 2 + 0.015), 0.05, walls)
+        gable(mb, D + 0.03, ze - 0.02, zr, 0.06, "YZ", sx * (L / 2 + 0.015), sx, 0.05)
+    chimney(mb, L / 2 - 0.22, 0.1, zr - 0.12, 0.26)
     fy = -D / 2
-    mb.extrude(holbol(0.8 if big else 0.55, ze - 0.04, zr + 0.1, 0.16), "XZ", fy - 0.035, 0.07, walls)
-    if big:  # cellar doors
-        mb.box((0, fy - 0.06, base + 0.22), (0.42, 0.02, 0.42), DOOR)
+    gable(mb, 0.8 if big else 0.55, ze - 0.04, zr + 0.1, 0.16, "XZ", fy - 0.035, -1, 0.07)
+    if big:  # cellar: wide double doors
+        door(mb, -0.11, fy, base, -1, 0.21, 0.42, lanterns=False)
+        door(mb, 0.11, fy, base, -1, 0.21, 0.42, lanterns=False)
         for x in (-0.65, 0.65):
             window(mb, x, fy, base + 0.3, -1, 0.14, 0.2)
+        for x in (-0.36, 0.36):
+            mb.mat = "metal"
+            mb.box((x, fy - 0.03, base + 0.42), (0.05, 0.05, 0.012), IRON)
+            mb.mat = "lamp"
+            mb.box((x, fy - 0.03, base + 0.39), (0.035, 0.035, 0.05), LAMP)
     else:
-        mb.box((0, fy - 0.06, base + 0.15), (0.18, 0.02, 0.28), GREEN)
-        for x in (-0.42, 0.42):
+        door(mb, 0, fy, base, -1, 0.18, 0.28)
+        for x in (-0.44, 0.44):
             window(mb, x, fy, base + 0.19, -1, 0.14, 0.2)
-    return mb.make(name, col, rough=0.8)
+        for x in (-0.4, 0.4):  # back windows
+            window(mb, x, D / 2, base + 0.19, 1, 0.12, 0.18)
+    stoep(mb, 0, fy, 1.0 if not big else 1.3, 0.3 if not big else 0.36, base)
+    return mb.make(name, col, rough=0.8, split=0.2)
 
 
 def build_buildings(col, layout, rnd):
@@ -577,8 +815,11 @@ def build_dam(col, rnd):
     water, bank = lin("#3c5c5f"), lin("#857257")
     ring = lambda k, s, z: (math.cos(2 * math.pi * k / seg) * rx * s, math.sin(2 * math.pi * k / seg) * ry * s, z)
     for k in range(seg):
+        mb.mat = "water"
         mb.face([(0, 0, 0.004), ring(k, 1, 0.004), ring(k + 1, 1, 0.004)], water)
+        mb.mat = "stone"
         mb.face([ring(k, 1, 0.004), ring(k, 1.14, 0.03), ring(k + 1, 1.14, 0.03), ring(k + 1, 1, 0.004)], bank)
+    mb.mat = "leaves"
     for k in range(0, seg, 2):  # reed clumps
         x, y, _ = ring(k + rnd.random(), 1.08, 0)
         mb.box((x, y, 0.12), (0.06, 0.06, 0.22 + rnd.random() * 0.12), jitter(lin("#7d7c4c"), rnd, 0.15))
@@ -723,6 +964,10 @@ def build(report=print):
         *build_buildings(models, layout, rnd),
         build_dam(models, rnd),
     ]
+    try:
+        bake_ao([o for o in made if o.name != "vineyards"], report)
+    except Exception as e:
+        report(f"Skipped the shading bake: {e}")
     cams = build_cameras(layout)
     bpy.context.scene.camera = cams[0]
     for step in (lambda: build_roads(render), world_and_render):

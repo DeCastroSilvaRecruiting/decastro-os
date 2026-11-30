@@ -111,7 +111,7 @@ export async function gltfToMeshes(g, { extraMatrix = I4() } = {}) {
     const colA = p.attributes.COLOR_0 != null ? g.json.accessors[p.attributes.COLOR_0] : null, col = colA ? accessor(g, p.attributes.COLOR_0) : null, cn = colA ? SIZE[colA.type] : 0;
     const tex = pbr.baseColorTexture ? samplers[pbr.baseColorTexture.index] : null;
     const idx = p.indices != null ? accessor(g, p.indices) : Float32Array.from({ length: count }, (_, i) => i);
-    const matv = mt(Math.min(1, Math.max(0.04, rough)), Math.min(1, metal), Math.min(1.5, emis), 0);
+    const matv = mt(Math.min(1, Math.max(0.04, rough)), Math.min(1, metal), Math.min(1.5, emis), surfaceKind(mat.name));
     const base = target.n, flat = !nor;
     const P = (k) => xp(m, [pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]]);
     const colour = (k) => {
@@ -139,6 +139,10 @@ export async function gltfToMeshes(g, { extraMatrix = I4() } = {}) {
   for (const ni of scene.nodes || []) visit(ni, extraMatrix);
   return { opaque, glass, bounds: { min, max } };
 }
+
+/** Blender material names (DC plaster, DC thatch, …) select the app's matching surface shading. */
+const SURFACES = [[/plaster|whitewash/i, 18], [/thatch/i, 32], [/timber|wood|bark/i, 17], [/paving|gravel/i, 20], [/stone/i, 2], [/leaves|foliage/i, 22], [/meadow|terrain/i, 21], [/water/i, 4], [/lamp|lantern/i, 27], [/glass|glazing/i, 26], [/tile/i, 19], [/fabric|linen/i, 16]];
+export function surfaceKind(name) { if (!name) return 0; for (const [re, k] of SURFACES) if (re.test(name)) return k; return 0; }
 
 /** Placement from a manifest entry: translate · rotateY(deg) · uniform scale. */
 export function placement(e) {

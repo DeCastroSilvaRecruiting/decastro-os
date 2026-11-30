@@ -464,6 +464,14 @@ void main(){
     float ph = h21(floor(vPos.xz*2.) + floor(vPos.y)); float on = smoothstep(0.55, 0.6, fract(uTime*0.5 + ph)) * (1. - smoothstep(0.9, 0.95, fract(uTime*0.5 + ph)));
     col = base*emis*(0.06 + 0.94*on)*(0.65 + 0.35*uDim);
   }
+  else if (kind == 32) {                  // reed thatch: combed streaks running down the slope, softened with distance
+    vec2 across = normalize(vec2(-N.z, N.x) + 1e-4);
+    float u = dot(vPos.xz, across)*90., w = fwidth(u);
+    float streak = vn(vec2(u, vPos.y*5.)) * 0.6 + vn(vec2(u*0.31, vPos.y*14.)) * 0.4;
+    float k = clamp(1. - w*0.35, 0., 1.);
+    alb = base*mix(0.95, 0.72 + 0.5*streak, k);
+    col = shade(alb, N, V, 0.97, 0., sh, 1.);
+  }
   else if (kind == 31) {                  // polished studio floor: lit and shadowed, partly see-through to the mirrored room below
     float speck = vn(vPos.xz*90.); alb = base*(0.9+0.2*speck);
     col = shade(alb, N, V, rough, metal, sh, 1.);
