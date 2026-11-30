@@ -147,7 +147,7 @@ export function placement(e) {
 let manifestCache = null;
 export async function loadManifest(bust = false) {
   if (manifestCache && !bust) return manifestCache;
-  try { const r = await fetch(`assets/models/manifest.json${bust ? `?t=${Date.now()}` : ''}`, { cache: bust ? 'no-store' : 'default' }); manifestCache = r.ok ? await r.json() : { models: [] }; }
+  try { const r = await fetch(`assets/models/manifest.json${bust ? `?t=${Date.now()}` : ''}`, { cache: bust ? 'no-store' : 'no-cache' }); manifestCache = r.ok ? await r.json() : { models: [] }; }
   catch { manifestCache = { models: [] }; }
   return manifestCache;
 }
@@ -169,7 +169,7 @@ export async function addModels(R, { bust = false, reg = null } = {}) {
   for (const e of man.models || []) {
     if (e.hide) { report.push({ name: e.name, ok: true, hidden: true }); continue; }
     try {
-      const r = await fetch(`assets/models/${e.file}${bust ? `?t=${Date.now()}` : ''}`, { cache: bust ? 'no-store' : 'default' });
+      const r = await fetch(`assets/models/${e.file}${bust ? `?t=${Date.now()}` : ''}`, { cache: bust ? 'no-store' : 'no-cache' });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const g = parseGLB(await r.arrayBuffer());
       const { opaque, glass, bounds } = await gltfToMeshes(g, { extraMatrix: placement(e) });
