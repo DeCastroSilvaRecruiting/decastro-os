@@ -158,6 +158,16 @@ function start(canvas, overlay, panel) {
   discoveryStatus.className = 'farm-discovery-status';
   discoveryStatus.setAttribute('role', 'status');
   canvas.parentElement.append(discoveryStatus);
+  const doorButton = document.createElement('button');
+  doorButton.className = 'btn primary farm-door-btn'; doorButton.hidden = true;
+  canvas.parentElement.append(doorButton);
+  doorButton.addEventListener('click', (e) => { e.stopPropagation(); doorButton.blur(); if (interior) leaveStudio(); else if (gameRT.at && GW.WORKSHOPS[gameRT.at]) enterStudio(gameRT.at); });
+  const updateDoor = () => {
+    const k = interior ? interior.k : isPlay() && !characterView && gameRT.at && GW.WORKSHOPS[gameRT.at] && !gameRT.chars[activeId()].path.length ? gameRT.at : null;
+    const label = !k ? '' : interior ? '← Step outside' : `Enter ${GW.WORKSHOPS[k].title.split(' · ')[0]} →`;
+    if (doorButton.textContent !== label) doorButton.textContent = label;
+    if (doorButton.hidden !== !k) doorButton.hidden = !k;
+  };
   const ambient=T.buildAmbient(R),motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
   // Farmhouse and its ground-level entrance are part of the farm scene.
   const slots = T.buildDistricts(R, store.get()); GW.setIslands(slots);
@@ -233,6 +243,7 @@ function start(canvas, overlay, panel) {
     if (g.faceTo) { c.faceYaw = Math.atan2(g.faceTo.pos[0] - c.pos[0], g.faceTo.pos[2] - c.pos[2]); return; }
     const centre = g.k === 'hq' ? [0, 0, 0] : g.island ? T.polar(g.deg, WI.ISLAND_DIST + 1) : T.polar(g.deg, (MODULES.find((m) => m.k === g.k) || {}).r || 5.7);
     c.faceYaw = Math.atan2(centre[0] - c.pos[0], centre[2] - c.pos[2]);
+    if (id === activeId() && GW.WORKSHOPS[g.k]) toast(`At ${GW.WORKSHOPS[g.k].title.split(' · ')[0]}: tap Enter or the building to go inside`, 'info');
     if (id === activeId()) { c.waveAt = t; gameRT.at = g.k; gameRT.wtab = 'learn'; selected = { kind: 'core', id: null }; panel.innerHTML = panelHTML(sc); }
   }
   function walkTo(k, spot) {
@@ -267,7 +278,10 @@ function start(canvas, overlay, panel) {
     gameRT.at = k; panel.innerHTML = panelHTML(sc);
   }
   function leaveStudio() { if (!interior) return; interior = null; R.removeTag('interior'); panel.innerHTML = panelHTML(sc); }
-  const onKey = (e) => { if (e.key === 'Escape' && interior) leaveStudio(); };
+  const onKey = (e) => {
+    if (e.key === 'Escape' && interior) leaveStudio();
+    else if ((e.key === 'e' || e.key === 'E' || e.key === 'Enter') && !interior && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement?.tagName || '') && isPlay() && gameRT.at && GW.WORKSHOPS[gameRT.at]) enterStudio(gameRT.at);
+  };
   window.addEventListener('keydown', onKey);
   function renderInterior(now, t, dt) {
     const I = interior, S = I.scene;
@@ -316,6 +330,7 @@ function start(canvas, overlay, panel) {
       cam.tt = [a[0], a[1] + 0.38, a[2]];
       if (!characterView && !drag.on && now - lastInteract > 2500) { const ar = GW.toPolar(a).r, want = Math.atan2(a[2], a[0]) + (ar > WI.RIM + 1 ? Math.PI + 0.35 : ar < 5.2 ? 0.55 : 0.12); let d = want - cam.base; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.base += d * (1 - Math.exp(-dt * 0.0016)); }
     }
+    updateDoor();
     if (interior) { renderInterior(now, t, dt); requestAnimationFrame(frame); return; }
     if(characterView){
       env=skyAt(10);env.bloom=.08;env.groundY=-99;env.islandR=0;env.uAmbSky=[.5,.5,.46];env.uAmbGnd=[.25,.22,.18];env.uSunCol=[1.5,1.4,1.2];env.uSunDir=V.norm([-.4,.8,1]);
@@ -577,7 +592,8 @@ function start(canvas, overlay, panel) {
       if (drag.moved < 6 && !interior) {
         const p = local(e), h = pick(p.x, p.y);
         if (isPlay()) {
-          if (h && (h.kind === 'module' || h.kind === 'place')) walkTo(h.id);
+          if (h && (h.kind === 'module' || h.kind === 'place') && h.id === gameRT.at && GW.WORKSHOPS[h.id] && !gameRT.chars[activeId()].path.length) enterStudio(h.id);
+          else if (h && (h.kind === 'module' || h.kind === 'place')) walkTo(h.id);
           else if (h && h.kind === 'stage') walkTo('hq');
           else if (h && h.kind === 'char') { if (h.id !== activeId()) { store.update((s) => { s.settings.game = { ...(s.settings.game || {}), active: h.id }; }, { render: false }); gameRT.at = null; panel.innerHTML = panelHTML(sc); toast(`Playing as ${avatarCfg(h.id).name}`, 'ok'); } }
           else if (h && h.kind === 'venture') select(h);
