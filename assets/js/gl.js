@@ -767,6 +767,7 @@ export class Renderer {
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mesh.idx), gl.STATIC_DRAW);
     const S = 64; [[0, 3, 0], [1, 3, 12], [2, 4, 24], [3, 4, 40], [4, 2, 56]].forEach(([i, n, off]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, S, off); });
     gl.bindVertexArray(null);
+    if (this.onMesh) { try { this.onMesh(mesh, o); } catch (err) { console.warn('onMesh:', err); } }
     const g = { vao, vb, ib, count: mesh.idx.length, pass: o.pass || 'opaque', shadow: !!o.shadow, center: o.center || [0, 3, 0], tag: o.tag || '', part: o.part || '', hidden: !!(o.part && this.hiddenParts && this.hiddenParts.has(o.part)), dim: 1, hl: 0, occ: 0, model: IDENT.slice() };
     this.groups.push(g); return g;
   }

@@ -6,6 +6,7 @@ import * as store from '../store.js';
 import * as K from '../knowledge.js';
 import { esc, icon, compact, fnum, toast, confirmBox, copyText, today, fmtDate, uid, openForm } from '../ui.js';
 import { realisticAvatar } from '../character.js';
+import { recordMesh, grassPatch, groundState } from '../grass.js';
 import { addAvatar, DEFAULT_AVATARS, SKIN, HAIR, HAIR_STYLES, FACIAL, TOPS, ACCESSORIES } from '../avatar.js';
 import * as GW from '../game-world.js';
 import * as WI from '../world-islands.js';
@@ -147,6 +148,8 @@ function start(canvas, overlay, panel) {
     return;
   }
   interior = null;
+  // the ground map for grass: every static and model mesh reports where it meets the ground
+  R.onMesh = (m, o) => { if (o.tag === 'static' || o.tag === 'model') recordMesh(m); };
   const reg = T.buildStatic(R);
   const discoveryMarkers = GW.PLACES.map(place => {
     const position = GW.toXYZ(place.deg, place.doorR);
@@ -238,6 +241,7 @@ function start(canvas, overlay, panel) {
   const thirdPerson = () => isPlay() && !characterView && !interior;
   // Adaptive resolution: hold the frame rate on modest GPUs by trading a little sharpness.
   const perf = { scale: 1, acc: 0, n: 0, at: 0 };
+  const grass = { g: null, c: [1e9, 0, 1e9], ver: -1, at: 0 };
 
   function readTheme() {
     light = root.dataset.theme === 'light';
@@ -454,6 +458,16 @@ function start(canvas, overlay, panel) {
         if (tp.moving && !drag.on && (held.has('KeyW') || held.has('ArrowUp'))) { const behind = Math.atan2(-Math.cos(c.yaw), -Math.sin(c.yaw)); let d = behind - cam.base; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.base += d * (1 - Math.exp(-dt * 0.0022)); }
       } else if (!characterView && !drag.on && now - lastInteract > 2500) { const ar = GW.toPolar(a).r, want = Math.atan2(a[2], a[0]) + (ar > WI.RIM + 1 ? Math.PI + 0.35 : ar < 5.2 ? 0.55 : 0.12); let d = want - cam.base; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.base += d * (1 - Math.exp(-dt * 0.0016)); }
     }
+    // grass grows around the player in third-person play
+    if (thirdPerson()) {
+      const a = gameRT.chars[activeId()].pos;
+      if (Math.hypot(a[0] - grass.c[0], a[2] - grass.c[2]) > 0.8 || (grass.ver !== groundState.version && now - grass.at > 1500)) {
+        R.removeTag('grass'); grass.c = a.slice(); grass.ver = groundState.version; grass.at = now;
+        const patch = grassPatch(a, { radius: perf.scale < 0.85 ? 2.1 : 2.6, density: perf.scale < 0.85 ? 450 : 700 });
+        grass.g = patch.empty ? null : R.addGroup(patch, { pass: 'foliage', shadow: false, tag: 'grass' });
+      }
+      if (grass.g) grass.g.hidden = false;
+    } else if (grass.g) grass.g.hidden = true;
     updateDoor();
     if (interior) { worldDrawn = -1e9; worldKey = ''; renderInterior(now, t, dt); requestAnimationFrame(frame); return; }
     if (now - worldDrawn > 2000) { worldDrawn = now; try { const wd = worldData(), key = JSON.stringify(wd); if (key !== worldKey) { worldKey = key; drawWorldAtlas(worldCanvas, wd); R.setScreen(worldCanvas); } } catch (err) { console.warn('World displays:', err); } }
