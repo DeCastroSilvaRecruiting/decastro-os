@@ -128,7 +128,7 @@ export function consoleHTML(k, deps) {
     }).join('') + (deps.articles?.length ? `<h5>From the wiki</h5>${deps.articles.slice(0, 4).map((a) => `<a class="oc-need sev0" href="#/wiki/${esc(a.slug)}"><span class="dot"></span><span class="grow">${esc(a.title)}</span></a>`).join('')}` : '');
   }
   return `<div class="oc-head" style="--acc:${deps.accent}"><div class="oc-title"><div class="oc-eyebrow">${k === 'hq' ? 'VENTURE HQ' : 'OFFICE CONSOLE'}</div><b>${esc(W.title.split(' · ')[0])}</b></div>
-      <button class="oc-fold" data-act="oc" data-op="fold" aria-label="${ui.open ? 'Hide' : 'Show'} the console">${ui.open ? '▾' : '▴'}</button></div>
+      <button class="oc-out" data-act="leaveStudio">Step outside</button><button class="oc-fold" data-act="oc" data-op="fold" aria-label="${ui.open ? 'Hide' : 'Show'} the console">${ui.open ? '▾' : '▴'}</button></div>
     ${ui.open ? `<div class="oc-stats"><div><small>Level ${lv.n} · ${esc(lv.title)}</small>${bar(lv.p, 'linear-gradient(90deg,#c9a54c,#ffe39a)')}</div><div><small>Office mastery ${Math.round(mastery * 100)}%</small>${bar(mastery, deps.accent)}</div></div>
     <div class="oc-tabs">${tab('missions', 'Missions', open.length + needs.length)}${tab('decide', 'Decisions', decisions.length)}${tab('learn', 'Learn', lessons.filter((l) => !l.done).length)}</div>
     <div class="oc-body">${body}</div>` : ''}`;

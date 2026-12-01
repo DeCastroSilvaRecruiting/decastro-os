@@ -171,7 +171,8 @@ function start(canvas, overlay, panel) {
   const drawConsole = () => {
     if (!interior) { officeEl.hidden = true; return; }
     const k = interior.k, W0 = GW.WORKSHOPS[k], arts = (W0?.domain ? wikiArticles.filter((a) => a.domain === W0.domain) : wikiArticles.slice().sort((a, b) => String(b.updated || '').localeCompare(String(a.updated || ''))));
-    officeEl.hidden = false; officeEl.classList.toggle('folded', !OFF.ui.open); officeEl.style.setProperty('--acc', accentOf(k));
+    const narrow = canvas.parentElement.clientWidth < 640;
+    officeEl.hidden = false; officeEl.classList.toggle('folded', !OFF.ui.open); officeEl.classList.toggle('narrow', narrow); doorButton.classList.toggle('narrow', narrow); officeEl.style.setProperty('--acc', accentOf(k));
     const keepScroll = officeEl.querySelector('.oc-body')?.scrollTop || 0;
     officeEl.innerHTML = OFF.consoleHTML(k, { sc, stat: placeStat(sc, k), tasks: tasksAt(k), accent: accentOf(k), articles: arts, level: sc.G.level });
     const b = officeEl.querySelector('.oc-body'); if (b) b.scrollTop = keepScroll;
