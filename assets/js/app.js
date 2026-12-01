@@ -135,3 +135,28 @@ else if (!store.get().settings.starterQueueLoaded) {
 document.addEventListener('keydown', e => {
   if(e.key==='Escape'&&!e.repeat&&!document.querySelector('#modal-root')?.childElementCount){const close=document.querySelector('.farm-immersive [data-act="fullScreen"]')||document.querySelector('.character-return')||document.querySelector('.estate-tour [data-act="estateView"]');close?.click();}
 });
+
+// ---- Stay current: a tab left open keeps the code it loaded, so watch for new releases and offer (or make) the reload.
+(() => {
+  let mine = null, shown = false;
+  const check = async () => {
+    try {
+      const v = String((await (await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' })).json()).v || '');
+      if (!v) return;
+      if (mine === null) { mine = v; return; }
+      if (v === mine) return;
+      const busy = document.querySelector('#modal-root')?.childElementCount || document.querySelector('.office-console textarea:focus, input:focus, textarea:focus');
+      if (document.visibilityState === 'hidden' && !busy) { location.reload(); return; }   // nobody is looking: refresh quietly
+      if (shown) return; shown = true;
+      const bar = document.createElement('div');
+      bar.className = 'update-bar';
+      bar.innerHTML = '<span>A new version of De Castro OS is ready.</span><button class="btn sm primary">Reload now</button>';
+      bar.querySelector('button').onclick = () => location.reload();
+      document.body.append(bar);
+    } catch { /* offline: try again later */ }
+  };
+  check();
+  setInterval(check, 120000);
+  addEventListener('focus', check);
+  document.addEventListener('visibilitychange', check);
+})();
