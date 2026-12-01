@@ -17,6 +17,7 @@ import * as T from '../farm-scene.js';
 import { addModels } from '../models.js';
 import { buildInterior, drawScreen, OFFICES } from '../interior.js';
 import * as OFF from '../office.js';
+import { buildBoards, drawWorldAtlas } from '../world-displays.js';
 import { ESTATE_TOUR } from '../farm-tour.js';
 import { game, LEVELS } from '../empire-game.js';
 import { fxWarning, procureAlerts } from '../procure-data.js';
@@ -168,6 +169,19 @@ function start(canvas, overlay, panel) {
   doorButton.className = 'btn primary farm-door-btn'; doorButton.hidden = true;
   canvas.parentElement.append(doorButton);
   doorButton.addEventListener('click', (e) => { e.stopPropagation(); doorButton.blur(); if (interior) leaveStudio(); else if (gameRT.at && GW.WORKSHOPS[gameRT.at]) enterStudio(gameRT.at); });
+  buildBoards(R, GW.PLACES.slice(0, 15), GW.toXYZ);
+  const worldCanvas = document.createElement('canvas'); let worldDrawn = -1e9, worldKey = '';
+  const worldData = () => {
+    const boards = GW.PLACES.slice(0, 15).map((pl) => {
+      const st = placeStat(sc, pl.k), open = tasksAt(pl.k).filter((x) => !x.done), needs = st.needs || [];
+      return { title: (GW.WORKSHOPS[pl.k]?.title || pl.label).split(' · ')[0], accent: accentOf(pl.k), needs: needs.length, worst: needs.reduce((m, n) => Math.max(m, n.sev || 0), 0), next: open[0]?.text || needs[0]?.text || '', xp: Math.round(st.xp || 0) };
+    });
+    const all = GW.PLACES.slice(0, 15).flatMap((pl) => (placeStat(sc, pl.k).needs || []).map((n) => ({ ...n, k: pl.k })));
+    const top = all.sort((a, b) => (b.sev || 0) - (a.sev || 0))[0], firstTask = GW.PLACES.map((pl) => ({ pl, x: tasksAt(pl.k).find((y) => !y.done) })).find((o) => o.x);
+    const nxt = top ? { text: top.text, k: top.k } : firstTask ? { text: firstTask.x.text, k: firstTask.pl.k } : null;
+    const lv = sc.G.level;
+    return { boards, phone: { next: nxt?.text, where: nxt ? (GW.WORKSHOPS[nxt.k]?.title || '').split(' · ')[0] : '', level: lv.n, p: lv.p, needsTotal: all.length } };
+  };
   const officeEl = document.createElement('div'); officeEl.className = 'office-console'; officeEl.hidden = true;
   canvas.parentElement.append(officeEl);
   const drawConsole = () => {
@@ -335,7 +349,7 @@ function start(canvas, overlay, panel) {
     const proj = M.persp((56 * Math.PI) / 180, W / H, 0.03, 60);
     const pulse = (I.fx || []).reduce((m, f) => Math.max(m, 1 - (now - f.t0) / 700), 0);
     const e = skyAt(skyHour(tw().sky));
-    Object.assign(e, { groundY: -0.06, islandR: 0, uSand: [0.28, 0.34, 0.22], uFog: 0, uSunDir: V.norm([0.35, 1, 0.25]), uSunCol: [1.7, 1.66, 1.58], uAmbSky: [0.2, 0.22, 0.27], uAmbGnd: [0.07, 0.07, 0.08], bloom: 0.7, bloomThresh: 1.0, exposure: 1.0, grade: [1.0, 1.0, 1.03] });
+    Object.assign(e, { cloud: 0, groundY: -0.06, islandR: 0, uSand: [0.28, 0.34, 0.22], uFog: 0, uSunDir: V.norm([0.35, 1, 0.25]), uSunCol: [1.7, 1.66, 1.58], uAmbSky: [0.2, 0.22, 0.27], uAmbGnd: [0.07, 0.07, 0.08], bloom: 0.7, bloomThresh: 1.0, exposure: 1.0, grade: [1.0, 1.0, 1.03] });
     try { vp = R.render({ view, proj, eye, t, motionTime: motionPreference.matches ? 0 : t, env: e, sunTarget: S.center, shadowRadius: 4.2, only: I.only, lights: pulse > 0 ? S.lights.map((L) => ({ ...L, c: L.c.map((x) => x * (1 + pulse * 1.4)) })) : S.lights }); } catch (err) { console.error(err); stop(); return; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); hits = [];
     const title = (GW.WORKSHOPS[I.k]?.title || 'Studio').split(' · ')[0], msg = `Inside ${title} · drag to look around · Esc to step outside`;
@@ -370,7 +384,11 @@ function start(canvas, overlay, panel) {
     while(simulation>0.000001){const step=Math.min(simulation,.04);stepChars(step,t);simulation-=step;}
     for (const id of ['matthew', 'lizzie']) {
       const c = gameRT.chars[id], wave = Math.max(0, 1 - Math.abs(t - c.waveAt - 0.9) / 0.9) * (c.waveAt ? 1 : 0);
-      avs[id].pose(c.pos, c.yaw, { walk: c.walk, phase: c.phase, wave: Math.min(1, wave * 1.6), t, scale: characterView ? 1 : FIG });
+      // standing still for a moment outdoors, the player checks the phone (it shows the next mission)
+      c.idleT = c.path.length || c.walk > 0.05 ? 0 : (c.idleT || 0) + Math.min(elapsed, 100) / 1000;
+      const wantPhone = id === activeId() && !characterView && !interior && c.idleT > 1.6 && wave < 0.01 ? 1 : 0;
+      c.phoneA = (c.phoneA || 0) + (wantPhone - (c.phoneA || 0)) * Math.min(1, elapsed * 0.004);
+      avs[id].pose(c.pos, c.yaw, { walk: c.walk, phase: c.phase, wave: Math.min(1, wave * 1.6), t, scale: characterView ? 1 : FIG, phone: c.phoneA });
     }
     if (P) {
       const a = gameRT.chars[activeId()].pos;
@@ -378,7 +396,8 @@ function start(canvas, overlay, panel) {
       if (!characterView && !drag.on && now - lastInteract > 2500) { const ar = GW.toPolar(a).r, want = Math.atan2(a[2], a[0]) + (ar > WI.RIM + 1 ? Math.PI + 0.35 : ar < 5.2 ? 0.55 : 0.12); let d = want - cam.base; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.base += d * (1 - Math.exp(-dt * 0.0016)); }
     }
     updateDoor();
-    if (interior) { renderInterior(now, t, dt); requestAnimationFrame(frame); return; }
+    if (interior) { worldDrawn = -1e9; worldKey = ''; renderInterior(now, t, dt); requestAnimationFrame(frame); return; }
+    if (now - worldDrawn > 2000) { worldDrawn = now; try { const wd = worldData(), key = JSON.stringify(wd); if (key !== worldKey) { worldKey = key; drawWorldAtlas(worldCanvas, wd); R.setScreen(worldCanvas); } } catch (err) { console.warn('World displays:', err); } }
     if(characterView){
       env=skyAt(10);env.bloom=.08;env.groundY=-99;env.islandR=0;env.uAmbSky=[.5,.5,.46];env.uAmbGnd=[.25,.22,.18];env.uSunCol=[1.5,1.4,1.2];env.uSunDir=V.norm([-.4,.8,1]);
       const p=gameRT.chars[activeId()].pos;studioFloor.model[12]=p[0];studioFloor.model[13]=p[1]-.001;studioFloor.model[14]=p[2];

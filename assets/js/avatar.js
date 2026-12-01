@@ -1,5 +1,5 @@
 // Human-scale articulated avatars. All geometry is authored in one consistent metre-like space.
-import { Mesh, sphere, tube, V, M, hex, mt } from './gl.js';
+import { Mesh, sphere, tube, box, V, M, hex, mt } from './gl.js';
 export const SKIN = ['#f6d7c3', '#eec1a1', '#dca37d', '#c68a62', '#a86d47', '#7d4f33', '#5a3825'];
 export const HAIR = ['#1c1714', '#3b2a20', '#5a3d2b', '#8a5a3b', '#b07a4f', '#d8b27a', '#e9d3a2', '#a33b2b', '#8f8f8f'];
 export const HAIR_STYLES = [['short', 'Short'], ['side', 'Side part'], ['buzz', 'Buzz cut'], ['curly', 'Curly'], ['long', 'Long'], ['ponytail', 'Ponytail'], ['bun', 'Bun'], ['bob', 'Bob'], ['bald', 'Bald']];
@@ -119,11 +119,17 @@ export function avatarMeshes(a){
   blob(body,[0,.704,.034],[.035,.002,.024],metal,{seg:20});
  }
  if(a.accessory==='bag'){limb(body,[-.027,.36,-.045],[.027,.55,-.045],.025,.023,material('#c4b79a',16));tube(body,[[-.05,.53,.02],[.03,.43,.04],[.05,.36,-.02]],.003,6,material('#765039',17));}
- return {body,armL,foreL,armR,foreR,legL,shinL,legR,shinR};
+ // a phone in the right hand: its screen shows the world display atlas (the player's next mission)
+ const phone=new Mesh(),pw=.016,ph=.032,px=-.108,py=.336,pz=.03;
+ box(phone,[px,py,pz],pw*2+.004,ph*2+.004,.004,0,material('#16181b',0,.3));
+ const scr=(sx,sy)=>[px+sx*pw,py+sy*ph,pz+.0022],uvs=[[.75,0],[1,0],[1,.25],[.75,.25]];
+ const ids=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([sx,sy],i)=>phone.vert(scr(sx,sy),[0,0,1],hex('#ffffff'),mt(.2,0,1.25,30),uvs[i]));
+ phone.quad(ids[0],ids[1],ids[2],ids[3]);
+ return {body,armL,foreL,armR,foreR,legL,shinL,legR,shinR,phone};
 }
 export function addAvatar(R,a,tag){
  const meshes=avatarMeshes(a),g={};for(const [k,m]of Object.entries(meshes))g[k]=R.addGroup(m,{pass:'opaque',shadow:true,tag});
- return {groups:Object.values(g),pose(pos,yaw,{walk=0,phase=0,wave=0,t=0,talk=0,scale=1}={}){
+ return {groups:Object.values(g),pose(pos,yaw,{walk=0,phase=0,wave=0,t=0,talk=0,scale=1,phone=0}={}){
   const bob=((1-Math.cos(phase*2))*.002*walk+Math.sin(t*1.7)*.0007*(1-walk))*scale,root=mul(T(pos[0],pos[1]+bob,pos[2]),RY(yaw),new Float32Array([scale,0,0,0,0,scale,0,0,0,0,scale,0,0,0,0,1]));
   g.body.model=mul(root,RY(Math.sin(phase)*.025*walk+Math.sin(t*2)*.012*talk));
   for(const side of [1,-1]){
@@ -131,8 +137,12 @@ export function addAvatar(R,a,tag){
    const leg=mul(root,pivot(hip,RX(swing*.36*walk))),bend=Math.max(0,-Math.cos(phase+(left?0:Math.PI)))*.6*walk;
    g['leg'+suffix].model=leg;g['shin'+suffix].model=mul(leg,pivot(knee,RX(bend)));
    const waving=!left?wave:0,arm=mul(root,pivot(shoulder,mul(RX(-swing*.28*walk),RZ(-side*(.045+waving*1.8)))));
-   g['arm'+suffix].model=arm;g['fore'+suffix].model=mul(arm,pivot(elbow,RX(-.14-waving*(.45+Math.sin(t*9)*.2))));
+   const lift=!left?phone*(1.25+Math.sin(t*1.3)*.03):0;
+   g['arm'+suffix].model=arm;g['fore'+suffix].model=mul(arm,pivot(elbow,RX(-.14-waving*(.45+Math.sin(t*9)*.2)-lift)));
   }
+  g.phone.hidden=phone<.05;
+  // the phone turns its screen up towards the face as the forearm lifts
+  if(!g.phone.hidden)g.phone.model=mul(g.foreR.model,pivot([-.108,.336,.03],RX(-.75*phone)));
  },set dim(v){for(const x of Object.values(g))x.dim=v;},set hl(v){for(const x of Object.values(g))x.hl=v;}};
 }
 export const AVATAR_HEIGHT=.745;

@@ -85,9 +85,30 @@ async function textureSamplers(g) {
   return out;
 }
 
-/** glTF → app Mesh (one mesh per pass). Returns { opaque: Mesh, glass: Mesh, bounds }. */
+/** The image behind a glTF texture, decoded at full size (up to 2048), for the GPU. Browser only. */
+async function textureImage(g, ti) {
+  const t = g.json.textures?.[ti], im = t && g.json.images?.[t.source];
+  if (!im || im.bufferView == null || typeof createImageBitmap === 'undefined') return null;
+  const bv = g.json.bufferViews[im.bufferView];
+  try {
+    const bmp = await createImageBitmap(new Blob([g.bin.slice(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength)], { type: im.mimeType || 'image/png' }), { colorSpaceConversion: 'none' });
+    if (bmp.width <= 2048 && bmp.height <= 2048) return bmp;
+    const k = 2048 / Math.max(bmp.width, bmp.height), cv = new OffscreenCanvas(Math.round(bmp.width * k), Math.round(bmp.height * k));
+    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height); return cv;
+  } catch { return null; }
+}
+
+/**
+ * glTF → app Mesh (one mesh per pass). Returns { opaque: Mesh, glass: Mesh, bounds, image }.
+ * Baked models carry one base-colour texture (an atlas): it goes to the GPU as `image` and is sampled per pixel.
+ * Any other textures are sampled per vertex, as before.
+ */
 export async function gltfToMeshes(g, { extraMatrix = I4() } = {}) {
   const samplers = await textureSamplers(g);
+  const texUse = new Map();
+  for (const m of g.json.meshes || []) for (const p of m.primitives) { const ti = g.json.materials?.[p.material]?.pbrMetallicRoughness?.baseColorTexture?.index; if (ti != null) texUse.set(ti, (texUse.get(ti) || 0) + 1); }
+  const atlasIndex = [...texUse.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const image = atlasIndex != null ? await textureImage(g, atlasIndex) : null;
   const opaque = new Mesh(), glass = new Mesh();
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   const scene = g.json.scenes?.[g.json.scene ?? 0] || { nodes: (g.json.nodes || []).map((_, i) => i) };
@@ -109,7 +130,9 @@ export async function gltfToMeshes(g, { extraMatrix = I4() } = {}) {
     const nor = p.attributes.NORMAL != null ? accessor(g, p.attributes.NORMAL) : null;
     const uv = p.attributes.TEXCOORD_0 != null ? accessor(g, p.attributes.TEXCOORD_0) : null;
     const colA = p.attributes.COLOR_0 != null ? g.json.accessors[p.attributes.COLOR_0] : null, col = colA ? accessor(g, p.attributes.COLOR_0) : null, cn = colA ? SIZE[colA.type] : 0;
-    const tex = pbr.baseColorTexture ? samplers[pbr.baseColorTexture.index] : null;
+    const onGPU = !!image && pbr.baseColorTexture?.index === atlasIndex && !!uv;
+    const tex = pbr.baseColorTexture && !onGPU ? samplers[pbr.baseColorTexture.index] : null;
+    const UV = (k) => (onGPU ? [uv[k * 2], uv[k * 2 + 1]] : image ? [-9, -9] : uv ? [uv[k * 2], uv[k * 2 + 1]] : [0, 0]);
     const idx = p.indices != null ? accessor(g, p.indices) : Float32Array.from({ length: count }, (_, i) => i);
     const matv = mt(Math.min(1, Math.max(0.04, rough)), Math.min(1, metal), Math.min(1.5, emis), surfaceKind(mat.name));
     const base = target.n, flat = !nor;
@@ -125,23 +148,23 @@ export async function gltfToMeshes(g, { extraMatrix = I4() } = {}) {
         const a = P(idx[t]), b = P(idx[t + 1]), c = P(idx[t + 2]);
         const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
         let nn = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const L = Math.hypot(...nn) || 1; nn = nn.map((x) => x / L);
-        const ids = [idx[t], idx[t + 1], idx[t + 2]].map((k, j) => target.vert([a, b, c][j], nn, colour(k), matv, uv ? [uv[k * 2], uv[k * 2 + 1]] : [0, 0]));
+        const ids = [idx[t], idx[t + 1], idx[t + 2]].map((k, j) => target.vert([a, b, c][j], nn, colour(k), matv, UV(k)));
         target.tri(...ids); [a, b, c].forEach((q) => q.forEach((x, i) => { min[i] = Math.min(min[i], x); max[i] = Math.max(max[i], x); }));
       }
       return;
     }
     for (let k = 0; k < count; k++) {
       const q = P(k); q.forEach((x, i) => { min[i] = Math.min(min[i], x); max[i] = Math.max(max[i], x); });
-      target.vert(q, xn(m, [nor[k * 3], nor[k * 3 + 1], nor[k * 3 + 2]]), colour(k), matv, uv ? [uv[k * 2], uv[k * 2 + 1]] : [0, 0]);
+      target.vert(q, xn(m, [nor[k * 3], nor[k * 3 + 1], nor[k * 3 + 2]]), colour(k), matv, UV(k));
     }
     for (let t = 0; t < idx.length; t += 3) target.tri(base + idx[t], base + idx[t + 1], base + idx[t + 2]);
   };
   for (const ni of scene.nodes || []) visit(ni, extraMatrix);
-  return { opaque, glass, bounds: { min, max } };
+  return { opaque, glass, bounds: { min, max }, image };
 }
 
 /** Blender material names (DC plaster, DC thatch, …) select the app's matching surface shading. */
-const SURFACES = [[/plaster|whitewash/i, 18], [/thatch/i, 32], [/timber|wood|bark/i, 17], [/paving|gravel/i, 20], [/stone/i, 2], [/leaves|foliage/i, 22], [/meadow|terrain/i, 21], [/water/i, 4], [/lamp|lantern/i, 27], [/glass|glazing/i, 26], [/tile/i, 19], [/fabric|linen/i, 16]];
+const SURFACES = [[/plaster|whitewash/i, 18], [/thatch/i, 32], [/timber|wood|bark/i, 17], [/paving|gravel/i, 20], [/stone/i, 2], [/leaves|foliage/i, 22], [/meadow|terrain/i, 33], [/water/i, 4], [/lamp|lantern/i, 27], [/glass|glazing/i, 26], [/tile/i, 19], [/fabric|linen/i, 16]];
 export function surfaceKind(name) { if (!name) return 0; for (const [re, k] of SURFACES) if (re.test(name)) return k; return 0; }
 
 /** Placement from a manifest entry: translate · rotateY(deg) · uniform scale. */
@@ -197,8 +220,9 @@ export async function addModels(R, { bust = false, reg = null, islands = [], pro
       for (const sl of spots) {
         const res = await gltfToMeshes(g, { extraMatrix: sl ? islandMatrix(sl, e) : placement(e) });
         const center = res.bounds.min.map((v, i) => (v + res.bounds.max[i]) / 2);
-        gs.push(R.addGroup(res.opaque, { pass: e.pass || 'opaque', shadow: e.shadow !== false, tag: 'model', center }));
-        if (!res.glass.empty) gs.push(R.addGroup(res.glass, { pass: 'glass', tag: 'model', center }));
+        const tex = res.image && R.texture ? R.texture(res.image) : null;
+        const go = R.addGroup(res.opaque, { pass: e.pass || 'opaque', shadow: e.shadow !== false, tag: 'model', center }); if (go) go.tex = tex; gs.push(go);
+        if (!res.glass.empty) { const gg = R.addGroup(res.glass, { pass: 'glass', tag: 'model', center }); if (gg) gg.tex = tex; gs.push(gg); }
         verts += res.opaque.n + res.glass.n; bounds = res.bounds;
       }
       if (e.island && spots.length) hides.add(`island-${e.island}`);

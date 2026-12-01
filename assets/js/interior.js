@@ -27,8 +27,9 @@ function openBox(m, c, s, o, t = 0.015) {
 }
 const merge = (m, src) => { const off = m.n; for (const v of src.v) m.v.push(v); for (const ix of src.idx) m.idx.push(ix + off); m.n += src.n; };
 
-/** Texture atlas regions (1024 × 1024 canvas; uv v runs bottom-up). */
-const px = (x0, y0, x1, y1) => [x0 / 1024, 1 - y1 / 1024, x1 / 1024, 1 - y0 / 1024];
+/** Texture atlas regions (1024 × 1280 canvas; uv v runs bottom-up). Rows 1024–1280 hold 16 book spines. */
+const AH = 1280, px = (x0, y0, x1, y1) => [x0 / 1024, 1 - y1 / AH, x1 / 1024, 1 - y0 / AH];
+const spineUV = (i) => px(i * 64, 1024, i * 64 + 64, 1280);
 export const UV = { main: px(0, 0, 1024, 384), deco: px(0, 384, 1024, 768), decoL: px(0, 384, 512, 768), decoR: px(512, 384, 1024, 768), mon: px(0, 768, 512, 1024), mon2: px(512, 768, 1024, 1024) };
 
 /** The eleven offices: palette, wall treatments, centrepiece and what their decorative displays show. */
@@ -269,6 +270,15 @@ export function buildInterior(R, info) {
       for (let y = 0.15; y < 1.4; y += 0.16) bx(solid, O(-hw + 0.32, y, 1.0), [0.015, 0.015, 0.2], S('#3a2a1c', 0.6, 0, 0, 17));
       bx(solid, O(-hw + 0.3, 1.42, 0), [0.02, 0.02, 4.6], S('#b08a4a', 0.3, 1));
       for (const z of [-1.5, 0, 1.5]) lamp([-hw + 0.7, 1.15, z], 0.5);
+      // a lit display shelf of the wiki's latest articles: real titles on the spines
+      bx(solid, O(-hw + 0.3, 0.6, -0.15), [0.14, 0.02, 1.3], S('#3a2a1c', 0.5, 0, 0, 17));
+      bx(glow, O(-hw + 0.3, 0.77, -0.15), [0.1, 0.006, 1.26], S('#ffe9c4', 0.4, 0, 1.6, 11));
+      for (let i = 0; i < 14; i++) {
+        const z = -0.78 + i * 0.09, bh = 0.15 + (i % 3) * 0.008;
+        bx(solid, O(-hw + 0.28, 0.61 + bh / 2, z), [0.1, bh, 0.075], S(['#6b2d2d', '#2d4a6b', '#3d5a3a', '#8a6d3b', '#4a3b5c', '#22313f'][i % 6], 0.7, 0, 0, 16));
+        panel(screens, O(-hw + 0.331, 0.61 + bh / 2, z), [0, 0, -0.035], [0, bh / 2 - 0.006, 0], [1, 0, 0], S('#ffffff', 0.6, 0, 0.55, 30), spineUV(i));
+      }
+      lamp([-hw + 0.7, 0.85, -0.15], 0.45, [2.6, 1.9, 1.1], 1.4);
     },
     lawbooks() {
       bookcase(solid, -hw + 0.1, 0, 4.4, 'z', rnd, ['#5a1f1f', '#4a1a1a', '#1f2f4a', '#2a2a2a', '#5a4a2a', '#6b2d2d'], '#3a2416');
@@ -591,7 +601,7 @@ const DECO = {
 
 /** Draw the 1024 × 1024 display atlas: the live data wall (top), the office's wall displays, and two monitor screens. */
 export function drawScreen(canvas, d) {
-  if (canvas.width !== 1024) { canvas.width = 1024; canvas.height = 1024; }
+  if (canvas.width !== 1024 || canvas.height !== AH) { canvas.width = 1024; canvas.height = AH; }
   const x = canvas.getContext('2d'), W = 1024, H = 384;
   // ---- main data wall (real data)
   const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#07101c'); g.addColorStop(1, '#0d1a2b');
@@ -625,4 +635,14 @@ export function drawScreen(canvas, d) {
   x.fillStyle = '#f3efe6'; x.font = font(600, 26); x.fillText(clip(x, d.title, 460), 24, 812);
   [['Needs you', d.needs.length], ['Open tasks', d.tasks], ['XP earned', d.xp]].forEach(([l, v], i) => { x.fillStyle = '#8fa1b5'; x.font = font(500, 16); x.fillText(l, 24, 860 + i * 52); x.fillStyle = '#f3efe6'; x.font = font(600, 30); x.textAlign = 'right'; x.fillText(Number(v).toLocaleString(), 488, 864 + i * 52); x.textAlign = 'left'; });
   chart(536, 790, 460, 214);
+  // ---- book spines: the wiki's latest titles, bottom to top
+  const books = d.articles || [], tones = ['#6b2d2d', '#2d4a6b', '#3d5a3a', '#8a6d3b', '#4a3b5c', '#22313f'];
+  for (let i = 0; i < 16; i++) {
+    const ox = i * 64; x.fillStyle = tones[i % 6]; x.fillRect(ox, 1024, 64, 256);
+    x.fillStyle = 'rgba(0,0,0,.25)'; x.fillRect(ox, 1024, 4, 256); x.fillRect(ox + 60, 1024, 4, 256);
+    x.fillStyle = '#d9b56a'; x.fillRect(ox + 8, 1040, 48, 3); x.fillRect(ox + 8, 1260, 48, 3);
+    const t = books[i] || 'De Castro Wiki';
+    x.save(); x.translate(ox + 40, 1250); x.rotate(-Math.PI / 2); x.fillStyle = '#f1e6cf'; x.font = font(600, 21);
+    x.fillText(clip(x, t, 200), 0, 0); x.restore();
+  }
 }

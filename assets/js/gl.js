@@ -163,7 +163,7 @@ export function bezier3(a, b, lift, n = 40) {
 const COMMON = `
 precision highp float;
 uniform vec3 uSunDir, uSunCol, uSkyTop, uSkyHor, uAmbSky, uAmbGnd, uFogCol, uSand;
-uniform float uFog, uNight, uTime;
+uniform float uFog, uNight, uTime, uCloud;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 float h31(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7)))*43758.5453); }
 float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1.,0.)),f.x), mix(h21(i+vec2(0.,1.)),h21(i+vec2(1.,1.)),f.x), f.y); }
@@ -211,6 +211,7 @@ uniform vec3 uFocus; uniform float uCut;
 uniform sampler2DShadow uShadow;
 uniform sampler2D uPortrait; uniform float uPortraitReady;
 uniform sampler2D uScreen;
+uniform sampler2D uAlbedo; uniform float uHasAlbedo;   // a model's baked base-colour texture (vertices with uv.x < -5 do not use it)
 uniform vec4 uPL[8]; uniform vec3 uPC[8]; uniform int uPLN;   // point lights: xyz position, w reach; colour
 out vec4 oCol;
 // shade() records the surface it lit; the point lights are added once at the end of main(). (Looping inside shade()
@@ -260,7 +261,9 @@ void main(){
   if (glass && (back != (uPassBack > 0.5))) discard;
   if (back) N = -N;
   float rough = vMat.x, metal = vMat.y, emis = vMat.z;
-  vec3 base = pow(vCol.rgb, vec3(2.2));
+  vec4 texel = vec4(1.); bool textured = uHasAlbedo > 0.5 && vUV.x > -5.;
+  if (textured) texel = texture(uAlbedo, vUV);
+  vec3 base = pow(vCol.rgb*texel.rgb, vec3(2.2));
   vec3 alb = base; vec3 em = vec3(0.); float alpha = 1.; float ao = 1.;
 
   float ndl0 = max(dot(N,uSunDir),0.);
@@ -270,6 +273,7 @@ void main(){
     for (int x=-1; x<=1; x++) for (int y=-1; y<=1; y++) s += texture(uShadow, vec3(sc.xy + vec2(float(x),float(y))*uShadowTexel, sc.z - bias));
     sh = s/9.;
   }
+  if (uCloud > 0.5) { vec2 cq = vPos.xz*0.03 + vec2(uTime*0.006, uTime*0.0025)*1.6; sh *= 1. - 0.42*smoothstep(0.52, 0.78, fbm(cq)*0.7 + fbm(cq*2.7 + 3.1)*0.3)*(1.-uNight); }
   vec3 col = vec3(0.);
 
   if (kind >= 15 && kind <= 25) {
@@ -314,9 +318,12 @@ void main(){
         vec2 edge=abs(fract(tile)-0.5);float joint=smoothstep(0.43,0.49,max(edge.x,edge.y));
         detail=sin(fract(tile.x)*3.14159)*0.65-joint*0.3;strength=0.004;
         alb=base*(0.76+0.35*h21(floor(tile)))*(1.-joint*0.26);rough=0.85;
-      }else if(kind==20){ // compacted gravel
-        vec2 q=vPos.xz*22.;detail=vn(q);
-        alb=base*(0.8+0.34*vn(q*.2)+0.1*detail);strength=0.002;rough=0.98;
+      }else if(kind==20){ // farm track: compacted gravel, loose stones, damp and dusty patches
+        vec2 q=vPos.xz*22.;float stones=vn(q*1.6),grit=vn(q*4.3);detail=stones*.7+grit*.3;
+        float damp=smoothstep(.55,.8,fbm(vPos.xz*.7));
+        alb=base*vec3(.86,.84,.8)*(0.78+0.3*vn(q*.2)+0.16*detail);
+        alb*=mix(1.,.62+.3*grit,step(.74,stones)*.8);                 // dark gaps between stones
+        alb=mix(alb,alb*vec3(.78,.76,.72),damp*.6);strength=0.003;rough=mix(.98,.8,damp);
       }else if(kind==21){ // meadow: mottled grasses, worn soil, fine surface relief
         float meadowPatch=fbm(vPos.xz*.55);detail=vn(vPos.xz*18.);strength=0.002;
         alb=base*mix(vec3(.58,.66,.42),vec3(1.12,1.13,.84),meadowPatch);
@@ -334,6 +341,34 @@ void main(){
     }
     col*=mix(.55,1.,uDim);
     col+=base*uHL*.08;
+  }
+  else if(kind==33){ // the valley: pasture on the flats, fynbos on the slopes, sandstone on the steep faces
+    float dist=length(uCam-vPos), near=1.-smoothstep(6.,26.,dist);
+    float slope=1.-clamp(N.y,0.,1.);
+    float macro=fbm(vPos.xz*.045), mid=fbm(vPos.xz*.5+3.7), fine=vn(vPos.xz*9.);
+    // pasture: the painted colour, broken into lush and sun-dried patches, with blade streaks close up
+    vec3 grass=base*mix(vec3(.62,.72,.5),vec3(1.0,.98,.76),mid)*mix(.86,1.08,macro);
+    grass=mix(grass,base*vec3(1.18,.98,.62),smoothstep(.56,.8,fbm(vPos.xz*.14+9.))*.85);
+    float clump=vn(vPos.xz*6.3+macro*3.), blades=vn(vec2(vPos.x*28.+vPos.z*5.,vPos.z*28.-vPos.x*4.));
+    grass*=mix(1.,.72+.26*clump+.2*blades,near);
+    grass=mix(grass,grass*vec3(.7,.78,.55),step(.78,clump)*near*.6);   // darker tufts
+    // fynbos: grey-green and olive shrubs, speckled with dark gaps and pale proteas
+    float shrub=vn(vPos.xz*7.)*.6+vn(vPos.xz*23.)*.4;
+    vec3 fyn=mix(vec3(.11,.13,.08),vec3(.30,.32,.2),shrub)*mix(.85,1.1,macro);
+    fyn=mix(fyn,vec3(.42,.38,.3),step(.83,vn(vPos.xz*31.))*.6);
+    // sandstone: warm grey with bedding planes and lichen
+    float bed=sin(vPos.y*3.4+fbm(vPos.xz*.3)*4.);
+    vec3 rock=mix(vec3(.30,.28,.25),vec3(.52,.45,.36),fbm(vPos.xz*.6+vPos.y*.3))*(.9+.1*bed);
+    rock=mix(rock,vec3(.38,.40,.30),smoothstep(.6,.8,vn(vPos.xz*4.))*.4);
+    float hgt=smoothstep(1.,7.,vPos.y);
+    float toFyn=smoothstep(.12,.3,slope+hgt*.18+(macro-.5)*.12);
+    float toRock=smoothstep(.42,.62,slope+hgt*.08+(fine-.5)*.08);
+    alb=mix(mix(grass,fyn,toFyn),rock,toRock);
+    float bump=mix(blades*.5+clump*.5,shrub,toFyn); bump=mix(bump,bed*.5+.5,toRock);
+    vec3 Nm=materialNormal(N,bump,mix(.0035,.006,toRock)*(1.-smoothstep(5.,30.,dist)));
+    col=shade(alb,Nm,V,mix(.98,.9,toRock),0.,sh,1.);
+    col=mix(col,uSkyHor,smoothstep(45.,160.,dist)*.22);   // aerial perspective on the far slopes
+    col*=mix(.55,1.,uDim);
   }
   else if(kind==29){ // distant geology: exposed rock, strata and lower green slopes
     float weather=fbm(vPos.xz*.32+vPos.y*.11);
@@ -358,6 +393,7 @@ void main(){
     float edge;
     if (lt == 0) { vec2 q = uv*2.-1.; q.y *= 0.85; edge = dot(q,q) - (1. - 0.3*smoothstep(-1.,1.,q.x*q.y)); }
     else { float cy = abs(uv.y-0.5)*2.; float len = uv.x; float wmax = 0.98*(1.-len*0.7); float teeth = fract(len*17. - cy*3.2); edge = max(cy - wmax, min(teeth - 0.62, cy - 0.07)); }
+    if (textured) edge = 0.5 - texel.a;   // baked leaf cards carry their outline in the texture's alpha
     alpha = clamp(0.5 - edge/max(fwidth(edge)*1.2, 1e-4), 0., 1.);
     if (alpha < 0.02) discard;
     vec3 a = base*(0.8+0.4*h21(floor(vPos.xz*9.)+vPos.y));
@@ -524,10 +560,19 @@ void main(){
     vec2 cuv = d.xz/(d.y + 0.11)*1.25 + vec2(uTime*0.006, uTime*0.0025);
     float cn = fbm(cuv*0.8)*0.62 + fbm(cuv*2.4 + 3.1)*0.38;
     float cov = smoothstep(0.5, 0.8, cn)*smoothstep(0.0, 0.16, d.y);
+    vec2 toSun = normalize(uSunDir.xz + 1e-4)*0.09;
+    float cnS = fbm((cuv+toSun)*0.8)*0.62 + fbm((cuv+toSun)*2.4 + 3.1)*0.38;   // density a step towards the sun
+    float lightT = exp(-max(cnS - cn + 0.08, 0.)*6.5);                             // thicker towards the sun = darker body
     float sl = clamp(dot(d, uSunDir)*0.5 + 0.55, 0., 1.);
-    vec3 cl = mix(uAmbSky*2.2 + uFogCol*0.35, uSunCol*0.6 + uSkyHor*0.35, sl*sl);
-    cl += uSunCol*pow(max(dot(d, uSunDir), 0.), 8.)*0.6;
-    c = mix(c, cl, cov*0.82);
+    vec3 shadowSide = uAmbSky*1.6 + uFogCol*0.25;
+    vec3 litSide = uSunCol*0.75 + uSkyHor*0.4;
+    vec3 cl = mix(shadowSide, litSide, clamp(lightT*0.75 + sl*0.35, 0., 1.));
+    float rim = (1.-smoothstep(0.5, 0.62, cn))*pow(max(dot(d, uSunDir), 0.), 5.);
+    cl += uSunCol*(rim*1.4 + pow(max(dot(d, uSunDir), 0.), 12.)*0.4);
+    c = mix(c, cl, cov*0.86);
+    vec2 ciuv = d.xz/(d.y + 0.05)*0.35 + vec2(uTime*0.01, 0.);
+    float cir = smoothstep(0.55, 0.85, fbm(vec2(ciuv.x*0.6, ciuv.y*3.)))*smoothstep(0.05, 0.4, d.y)*(1.-cov);
+    c = mix(c, uSunCol*0.5 + uSkyHor*0.6, cir*0.3*(1.-uNight));
   }
   else {
     float t = (uGroundY - uCam.y)/d.y; vec3 g = uCam + d*t; vec2 q = g.xz;
@@ -638,6 +683,19 @@ export class Renderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+    this.white = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.white);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+  }
+  /** A mipmapped, repeating texture from an image (a model's baked base colour). */
+  texture(img) {
+    const gl = this.gl, t = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    if (this.aniso) gl.texParameterf(gl.TEXTURE_2D, this.aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(this.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    gl.activeTexture(gl.TEXTURE0);
+    return t;
   }
   /** Upload a canvas as the image shown on display panels (material kind 30). */
   setScreen(src) {
@@ -746,7 +804,7 @@ export class Renderer {
     // 2. main pass into the multisampled HDR buffer
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.msaaFbo); gl.viewport(0, 0, this.W, this.H);
     gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const setEnv = (p) => { for (const k of ['uSunDir', 'uSunCol', 'uSkyTop', 'uSkyHor', 'uAmbSky', 'uAmbGnd', 'uFogCol', 'uSand']) this.u(p, k, env[k]); this.u(p, 'uFog', env.uFog); this.u(p, 'uNight', env.uNight); this.u(p, 'uTime', F.motionTime ?? F.t); };
+    const setEnv = (p) => { for (const k of ['uSunDir', 'uSunCol', 'uSkyTop', 'uSkyHor', 'uAmbSky', 'uAmbGnd', 'uFogCol', 'uSand']) this.u(p, k, env[k]); this.u(p, 'uFog', env.uFog); this.u(p, 'uNight', env.uNight); this.u(p, 'uCloud', env.cloud ?? 1); this.u(p, 'uTime', F.motionTime ?? F.t); };
     // sky + desert
     gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.useProgram(P.sky.id); setEnv(P.sky);
     this.u(P.sky, 'uInvVP', M.inv(vp)); this.u(P.sky, 'uCam', F.eye); this.u(P.sky, 'uGroundY', env.groundY); this.u(P.sky, 'uIslandR', env.islandR);
@@ -756,8 +814,9 @@ export class Renderer {
     gl.useProgram(P.main.id); setEnv(P.main);
     this.u(P.main, 'uVP', vp); this.u(P.main, 'uSVP', svp); this.u(P.main, 'uCam', F.eye); this.u(P.main, 'uEyeV', F.eye); this.u(P.main, 'uFocus', F.focus || [0, -99, 0]); this.u(P.main, 'uCut', F.focus ? 1 : 0); this.u(P.main, 'uShadowTexel', 1 / this.shadowSize);this.u(P.main,'uShadowRadius',F.shadowRadius||27);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex); this.ui(P.main, 'uShadow', 0);
-    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.portraitTex);this.ui(P.main,'uPortrait',1);this.u(P.main,'uPortraitReady',this.portraitReady);{const L=(F.lights||[]).slice(0,8),a4=new Float32Array(32),a3=new Float32Array(24);L.forEach((x,i)=>{a4.set([x.p[0],x.p[1],x.p[2],x.r],i*4);a3.set(x.c,i*3);});gl.uniform4fv(gl.getUniformLocation(P.main.id,'uPL'),a4);gl.uniform3fv(gl.getUniformLocation(P.main.id,'uPC'),a3);this.ui(P.main,'uPLN',L.length);}gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.screenTex);this.ui(P.main,'uScreen',2);gl.activeTexture(gl.TEXTURE0);
-    const draw = (g, back) => { if(!visible(g))return; this.u(P.main, 'uModel', g.model); this.u(P.main, 'uDim', g.dim); this.u(P.main, 'uHL', g.hl); this.u(P.main, 'uOcc', g.occ); this.u(P.main, 'uPassBack', back); gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0); };
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.portraitTex);this.ui(P.main,'uPortrait',1);this.u(P.main,'uPortraitReady',this.portraitReady);{const L=(F.lights||[]).slice(0,8),a4=new Float32Array(32),a3=new Float32Array(24);L.forEach((x,i)=>{a4.set([x.p[0],x.p[1],x.p[2],x.r],i*4);a3.set(x.c,i*3);});gl.uniform4fv(gl.getUniformLocation(P.main.id,'uPL'),a4);gl.uniform3fv(gl.getUniformLocation(P.main.id,'uPC'),a3);this.ui(P.main,'uPLN',L.length);}gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.screenTex);this.ui(P.main,'uScreen',2);this.ui(P.main,'uAlbedo',3);gl.activeTexture(gl.TEXTURE0);
+    let boundTex = null;
+    const draw = (g, back) => { if(!visible(g))return; const tx = g.tex || this.white; if (tx !== boundTex) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, tx); gl.activeTexture(gl.TEXTURE0); boundTex = tx; } this.u(P.main, 'uHasAlbedo', g.tex ? 1 : 0); this.u(P.main, 'uModel', g.model); this.u(P.main, 'uDim', g.dim); this.u(P.main, 'uHL', g.hl); this.u(P.main, 'uOcc', g.occ); this.u(P.main, 'uPassBack', back); gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0); };
     gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
     for (const g of this.groups) if (g.pass === 'opaque') draw(g, 0);
     gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
