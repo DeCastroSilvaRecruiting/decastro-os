@@ -133,6 +133,8 @@ function start(canvas, overlay, panel) {
   const stage = canvas.parentElement;
   let R;
   try { R = new Renderer(canvas); } catch (e) {
+    // A busy GPU can time out compiling the shaders once; try again on a fresh canvas before giving up.
+    if (!canvas.dataset.retried) { const c2 = canvas.cloneNode(); c2.dataset.retried = '1'; canvas.replaceWith(c2); setTimeout(() => { if (c2.isConnected) start(c2, overlay, panel); }, 600); return; }
     console.warn('The Nature Farm needs WebGL2:', e);
     overlay.remove(); canvas.remove();
     stage.insertAdjacentHTML('afterbegin', `<div class="eng-fallback"><b>The 3D farm needs WebGL 2.</b><br><span class="small muted">Your browser or device could not start it. Everything else on this page still works: the empire level, what needs you, the gates and the readiness table.</span></div>`);

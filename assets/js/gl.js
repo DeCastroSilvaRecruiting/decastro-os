@@ -213,6 +213,9 @@ uniform sampler2D uPortrait; uniform float uPortraitReady;
 uniform sampler2D uScreen;
 uniform vec4 uPL[8]; uniform vec3 uPC[8]; uniform int uPLN;   // point lights: xyz position, w reach; colour
 out vec4 oCol;
+// shade() records the surface it lit; the point lights are added once at the end of main(). (Looping inside shade()
+// put a copy of the loop in every material branch, which made the shader too big for some GPUs to link in time.)
+bool gLit = false; vec3 gDiff = vec3(0.); vec3 gF0 = vec3(0.04); vec3 gN = vec3(0.,1.,0.); float gA2 = 1.;
 
 vec3 shade(vec3 alb, vec3 N, vec3 V, float rough, float metal, float sh, float ao){
   vec3 dN = fwidth(N); rough = sqrt(min(1., rough*rough + min(2.*dot(dN,dN), .2)));   // specular AA: widen lobes where normals vary within a pixel
@@ -228,13 +231,7 @@ vec3 shade(vec3 alb, vec3 N, vec3 V, float rough, float metal, float sh, float a
   vec3 R = reflect(-V,N);
   float spc = 1.-rough;
   col += skyCol(R) * F * spc*spc * ao * (0.3+0.7*metal);
-  for (int i = 0; i < 8; i++) {
-    if (i >= uPLN) break;
-    vec3 dl = uPL[i].xyz - vPos; float d2 = dot(dl,dl); vec3 l = dl*inversesqrt(max(d2,1e-6));
-    float fall = pow(clamp(1. - d2/(uPL[i].w*uPL[i].w), 0., 1.), 2.)/(1. + 6.*d2);
-    float nl = max(dot(N,l),0.); float nh = max(dot(N,normalize(l+V)),0.); float dp = nh*nh*(a2-1.)+1.;
-    col += uPC[i]*fall*(diff*nl + min(F*(a2/(3.14159*dp*dp))*0.25*nl, vec3(5.)));
-  }
+  gLit = true; gDiff = diff; gF0 = F0; gN = N; gA2 = a2;
   return col;
 }
 
@@ -496,6 +493,16 @@ void main(){
     col *= mix(0.55,1.,uDim);
   }
 
+  if (gLit && uPLN > 0) {
+    vec3 Vp = normalize(uCam - vPos); vec3 Fp = gF0 + (1.-gF0)*pow(1.-max(dot(gN,Vp),0.001), 5.);
+    for (int i = 0; i < 8; i++) {
+      if (i >= uPLN) break;
+      vec3 dl = uPL[i].xyz - vPos; float d2 = dot(dl,dl); vec3 l = dl*inversesqrt(max(d2,1e-6));
+      float fall = pow(clamp(1. - d2/(uPL[i].w*uPL[i].w), 0., 1.), 2.)/(1. + 6.*d2);
+      float nl = max(dot(gN,l),0.); float nh = max(dot(gN,normalize(l+Vp)),0.); float dp = nh*nh*(gA2-1.)+1.;
+      col += uPC[i]*fall*(gDiff*nl + min(Fp*(gA2/(3.14159*dp*dp))*0.25*nl, vec3(5.)));
+    }
+  }
   if (kind != 8) { float dist = length(uCam - vPos); float f = 1.-exp(-uFog*dist); col = mix(col, uFogCol, f*0.85); }
   oCol = vec4(col, alpha);
 }`;
