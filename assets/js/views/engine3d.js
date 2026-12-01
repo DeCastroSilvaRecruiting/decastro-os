@@ -231,6 +231,13 @@ function start(canvas, overlay, panel) {
   const t0 = performance.now(); let last = t0;
   const drag = { on: false, x: 0, y: 0, moved: 0, pinch: 0 };
   const pointers = new Map();
+  // Third-person play: WASD / arrows move the player relative to the camera, Shift runs, drag looks around.
+  const held = new Set();
+  const MOVE = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
+  const tp = { dist: 1.5, moving: false };
+  const thirdPerson = () => isPlay() && !characterView && !interior;
+  // Adaptive resolution: hold the frame rate on modest GPUs by trading a little sharpness.
+  const perf = { scale: 1, acc: 0, n: 0, at: 0 };
 
   function readTheme() {
     light = root.dataset.theme === 'light';
@@ -243,7 +250,7 @@ function start(canvas, overlay, panel) {
     const r = stage.getBoundingClientRect();
     W = Math.max(2, r.width); H = Math.max(2, r.height); dpr = Math.min(window.devicePixelRatio || 1, 1.6);
     colW = isPlay() || scenicMode ? 0 : W < 620 ? 112 : 168;
-    R.resize(W, H, R.softwareRenderer ? Math.min(dpr,.85) : dpr);
+    R.resize(W, H, (R.softwareRenderer ? Math.min(dpr,.85) : dpr) * perf.scale);
     overlay.width = Math.floor(W * dpr); overlay.height = Math.floor(H * dpr);
   }
   const ro = new ResizeObserver(resize); ro.observe(stage); resize();
@@ -293,7 +300,7 @@ function start(canvas, overlay, panel) {
     tourIndex=null; if (interior) leaveStudio();
     const c = gameRT.chars[activeId()], place = k ? GW.placeOf(k) : null;
     if (k && !place) return;
-    characterView=false;cam.zoomT=.1;cam.pitch=.62;
+    characterView=false;cam.zoomT=.1;cam.pitch=.3;
     c.path = GW.route(c.pos, place || spot); if(!c.path.length){toast('Choose a clear spot on the farm or a workshop entrance.','info');return;} c.goal = place; c.faceYaw = null;
     gameRT.at = null; selected = { kind: 'core', id: null }; panel.innerHTML = panelHTML(sc);
   }
@@ -330,12 +337,47 @@ function start(canvas, overlay, panel) {
     if (r?.msg) toast(r.xp ? `${r.msg}: +${r.xp} XP` : r.msg, r.bad ? 'warn' : 'ok');
     drawConsole();
   }
+  function driveKeys(dt) {
+    let ix = 0, iz = 0;
+    for (const code of held) { const m = MOVE[code]; if (m === 'f') iz += 1; else if (m === 'b') iz -= 1; else if (m === 'r') ix += 1; else if (m === 'l') ix -= 1; }
+    const c = gameRT.chars[activeId()];
+    tp.moving = !!(ix || iz);
+    if (!tp.moving) return;
+    const fx = -Math.cos(cam.base), fz = -Math.sin(cam.base), rx = -fz, rz = fx;
+    let dx = fx * iz + rx * ix, dz = fz * iz + rx * 0 + rz * ix; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+    const run = held.has('Shift'), sp = (run ? 1.9 : 0.95) * dt;
+    if (c.path.length) { c.path = []; c.goal = null; }
+    c.faceYaw = null; cameraJourney = null; tourIndex = null;
+    let nx = c.pos[0] + dx * sp, nz = c.pos[2] + dz * sp;
+    if (GW.groundBlocked(nx, nz)) {               // slide along whatever is in the way
+      if (!GW.groundBlocked(nx, c.pos[2])) nz = c.pos[2];
+      else if (!GW.groundBlocked(c.pos[0], nz)) nx = c.pos[0];
+      else { nx = c.pos[0]; nz = c.pos[2]; }
+    }
+    const moved = Math.hypot(nx - c.pos[0], nz - c.pos[2]);
+    c.pos = [nx, GW.yAt(Math.hypot(nx, nz)), nz];
+    let d = Math.atan2(dx, dz) - c.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); c.yaw += d * Math.min(1, dt * 12);
+    c.walk += (1 - c.walk) * Math.min(1, dt * 10); c.phase += moved * 17 / FIG;
+    // the nearest doorway within reach becomes the place you can enter
+    let best = null, bd = 0.75;
+    for (const pl of [...GW.PLACES, ...GW.islands()]) { const q = GW.toXYZ(pl.deg, pl.doorR), dd = Math.hypot(q[0] - nx, q[2] - nz); if (dd < bd) { bd = dd; best = pl; } }
+    const k = best ? best.k : null;
+    if (k !== gameRT.at) { gameRT.at = k; if (k) { gameRT.wtab = 'learn'; selected = { kind: 'core', id: null }; } panel.innerHTML = panelHTML(sc); }
+    lastInteract = performance.now();
+  }
+  const onKeyUp = (e) => { held.delete(e.code); if (e.key === 'Shift') held.delete('Shift'); };
+  const clearKeys = () => held.clear();
   const onKey = (e) => {
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
+    if (!typing && thirdPerson() && (MOVE[e.code] || e.key === 'Shift')) {
+      if (e.key === 'Shift') held.add('Shift'); else { held.add(e.code); e.preventDefault(); }
+      if (!tp.hinted) { tp.hinted = true; }
+      return;
+    }
     if (e.key === 'Escape' && interior && !typing) leaveStudio();
     else if ((e.key === 'e' || e.key === 'E' || e.key === 'Enter') && !interior && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement?.tagName || '') && isPlay() && gameRT.at && GW.WORKSHOPS[gameRT.at]) enterStudio(gameRT.at);
   };
-  window.addEventListener('keydown', onKey);
+  window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKeyUp); window.addEventListener('blur', clearKeys);
   function renderInterior(now, t, dt) {
     const I = interior, S = I.scene;
     if (now - I.drawn > 1000) { I.drawn = now; drawScreen(I.canvas, screenData(I.k)); R.setScreen(I.canvas); }
@@ -373,7 +415,16 @@ function start(canvas, overlay, panel) {
   function frame(now) {
     if (!running) return;
     if (!canvas.isConnected) { stop(); return; }
-    const elapsed=Math.max(0,now-last);const dt = Math.min(64,elapsed); last = now; const t = Math.max(0, now - t0) / 1000, k = 1 - Math.exp(-dt * 0.008);
+    const elapsed=Math.max(0,now-last);
+    if (document.visibilityState === 'visible' && now - t0 > 6000 && elapsed < 250) {
+      perf.acc += elapsed; perf.n++;
+      if (now - perf.at > 2500 && perf.n > 20) {
+        const avg = perf.acc / perf.n, before = perf.scale;
+        if (avg > 30) perf.scale = Math.max(0.6, perf.scale - 0.1); else if (avg < 17) perf.scale = Math.min(1, perf.scale + 0.1);
+        if (perf.scale !== before) resize();
+        perf.acc = 0; perf.n = 0; perf.at = now;
+      }
+    }const dt = Math.min(64,elapsed); last = now; const t = Math.max(0, now - t0) / 1000, k = 1 - Math.exp(-dt * 0.008);
     if ((root.dataset.theme === 'light') !== light) readTheme();
     env = skyAt(skyHour(tw().sky)); env.groundY = -0.32; env.islandR = 0; env.uSand = [0.28, 0.34, 0.22]; env.bloom *= 0.35;
     const layer = tw().layer;
@@ -384,18 +435,24 @@ function start(canvas, overlay, panel) {
     // Substeps preserve walking speed on slower renderers without jumping after tab suspension.
     let simulation=Math.min(elapsed/1000,.5);
     while(simulation>0.000001){const step=Math.min(simulation,.04);stepChars(step,t);simulation-=step;}
+    if (thirdPerson()) driveKeys(Math.min(elapsed / 1000, 0.1)); else tp.moving = false;
     for (const id of ['matthew', 'lizzie']) {
       const c = gameRT.chars[id], wave = Math.max(0, 1 - Math.abs(t - c.waveAt - 0.9) / 0.9) * (c.waveAt ? 1 : 0);
       // standing still for a moment outdoors, the player checks the phone (it shows the next mission)
       c.idleT = c.path.length || c.walk > 0.05 ? 0 : (c.idleT || 0) + Math.min(elapsed, 100) / 1000;
       const wantPhone = id === activeId() && !characterView && !interior && c.idleT > 1.6 && wave < 0.01 ? 1 : 0;
       c.phoneA = (c.phoneA || 0) + (wantPhone - (c.phoneA || 0)) * Math.min(1, elapsed * 0.004);
-      avs[id].pose(c.pos, c.yaw, { walk: c.walk, phase: c.phase, wave: Math.min(1, wave * 1.6), t, scale: characterView ? 1 : FIG, phone: c.phoneA });
+      avs[id].pose(c.pos, c.yaw, { walk: c.walk, phase: c.phase, wave: Math.min(1, wave * 1.6), t, scale: characterView ? 1 : FIG, phone: c.phoneA, skin: !characterView || id === activeId() });
     }
     if (P) {
       const a = gameRT.chars[activeId()].pos;
       cam.tt = [a[0], a[1] + (characterView ? 0.38 : 0.38 * FIG + 0.03), a[2]];
-      if (!characterView && !drag.on && now - lastInteract > 2500) { const ar = GW.toPolar(a).r, want = Math.atan2(a[2], a[0]) + (ar > WI.RIM + 1 ? Math.PI + 0.35 : ar < 5.2 ? 0.55 : 0.12); let d = want - cam.base; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.base += d * (1 - Math.exp(-dt * 0.0016)); }
+      if (thirdPerson()) {
+        cam.tt = [a[0], a[1] + 0.3 * FIG + 0.06, a[2]];
+        // walking forward swings the camera in behind the player
+        const c = gameRT.chars[activeId()];
+        if (tp.moving && !drag.on && (held.has('KeyW') || held.has('ArrowUp'))) { const behind = Math.atan2(-Math.cos(c.yaw), -Math.sin(c.yaw)); let d = behind - cam.base; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.base += d * (1 - Math.exp(-dt * 0.0022)); }
+      } else if (!characterView && !drag.on && now - lastInteract > 2500) { const ar = GW.toPolar(a).r, want = Math.atan2(a[2], a[0]) + (ar > WI.RIM + 1 ? Math.PI + 0.35 : ar < 5.2 ? 0.55 : 0.12); let d = want - cam.base; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.base += d * (1 - Math.exp(-dt * 0.0016)); }
     }
     updateDoor();
     if (interior) { worldDrawn = -1e9; worldKey = ''; renderInterior(now, t, dt); requestAnimationFrame(frame); return; }
@@ -437,11 +494,11 @@ function start(canvas, overlay, panel) {
     cam.zoom += (cam.zoomT - cam.zoom) * (1 - Math.exp(-dt * 0.005));
     for (let i = 0; i < 3; i++) cam.tc[i] += (cam.tt[i] - cam.tc[i]) * (1 - Math.exp(-dt * 0.005));
     const yaw = cam.base + Math.sin(cam.phase) * cam.swayAmp * (cam.auto && !P ? 1 : 0);
-    const fov = ((characterView ? 24 : 34) * Math.PI) / 180, aspEff = Math.max(0.3, (W - colW) / H);
+    const fov = ((characterView ? 24 : thirdPerson() ? 48 : 34) * Math.PI) / 180, aspEff = Math.max(0.3, (W - colW) / H);
     const fit = Math.max(21 / (2 * Math.tan(fov / 2)), 23 / (2 * Math.tan(fov / 2) * aspEff));
-    const dist = fit * cam.zoom, cp = Math.cos(cam.pitch), eye = [cam.tc[0] + dist * cp * Math.cos(yaw), cam.tc[1] + dist * Math.sin(cam.pitch), cam.tc[2] + dist * cp * Math.sin(yaw)];
+    const tpv = thirdPerson() && !cameraJourney, dist = tpv ? tp.dist : fit * cam.zoom, cp = Math.cos(cam.pitch), eye = [cam.tc[0] + dist * cp * Math.cos(yaw), cam.tc[1] + dist * Math.sin(cam.pitch), cam.tc[2] + dist * cp * Math.sin(yaw)];
     view = M.look(eye, cam.tc, [0, 1, 0]);
-    const proj = M.shiftX(M.persp(fov, W / H, 0.5, 220), -colW / W);
+    const proj = M.shiftX(M.persp(fov, W / H, tpv ? 0.12 : 0.5, 220), -colW / W);
 
     // ---- focus state and uniforms
     const sel = selected;
@@ -673,7 +730,7 @@ function start(canvas, overlay, panel) {
   };
   overlay.addEventListener('pointerup', end); overlay.addEventListener('pointercancel', end);
   overlay.addEventListener('pointerleave', () => { hover = null; });
-  overlay.addEventListener('wheel', (e) => { cameraJourney=null; e.preventDefault(); if (interior) interior.cam.distT = Math.max(0.6, Math.min(4, interior.cam.distT * (1 + Math.sign(e.deltaY) * 0.09))); else cam.zoomT = clampZ(cam.zoomT * (1 + Math.sign(e.deltaY) * 0.09)); lastInteract = performance.now(); }, { passive: false });
+  overlay.addEventListener('wheel', (e) => { cameraJourney=null; e.preventDefault(); if (interior) interior.cam.distT = Math.max(0.6, Math.min(4, interior.cam.distT * (1 + Math.sign(e.deltaY) * 0.09))); else if (thirdPerson()) tp.dist = Math.max(0.7, Math.min(5, tp.dist * (1 + Math.sign(e.deltaY) * 0.09))); else cam.zoomT = clampZ(cam.zoomT * (1 + Math.sign(e.deltaY) * 0.09)); lastInteract = performance.now(); }, { passive: false });
 
   function focusFor(s) {
     if (s.kind === 'stage') { cam.tt = T.stageCenter(s.id); cam.zoomT = s.id === 'Parked' ? 0.55 : 0.6; }
@@ -684,17 +741,17 @@ function start(canvas, overlay, panel) {
   function select(s) { tourIndex=null; selected = { kind: s.kind, id: s.id }; ptab = 'needs'; if (!isPlay()) focusFor(s); rebuildDynamic(); panel.innerHTML = panelHTML(sc); }
   function refresh() { sc = buildScene(store.get()); curSc = sc; rebuildDynamic(); panel.innerHTML = panelHTML(sc); levelCheck(sc); }
   function setLayer() { rebuildDynamic(); panel.innerHTML = panelHTML(sc); }
-  function stop() { running = false; window.removeEventListener('keydown', onKey); interior = null; officeEl.remove(); cameraJourney=null;tourIndex=null;scenicMode=false;ro.disconnect(); R.dispose(); }
+  function stop() { running = false; window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', clearKeys); interior = null; officeEl.remove(); cameraJourney=null;tourIndex=null;scenicMode=false;ro.disconnect(); R.dispose(); }
   function setPlay(on) {
     if (interior) leaveStudio();
     tourIndex=null;scenicMode=false;cameraJourney=null;characterView=false;
     resize();
-    if (on) { cam.zoomT = 0.1; cam.pitch = 0.62; cam.auto = false; } else { cam.tt = [0, 0.5, 0]; cam.zoomT = 1; cam.pitch = CAM0.pitch; gameRT.at = null; }
+    if (on) { cam.zoomT = 0.1; cam.pitch = 0.3; cam.auto = false; toast('WASD or arrow keys to walk · Shift to run · drag to look around · E to go inside', 'info'); } else { cam.tt = [0, 0.5, 0]; cam.zoomT = 1; cam.pitch = CAM0.pitch; gameRT.at = null; }
     selected = { kind: 'core', id: null }; panel.innerHTML = panelHTML(sc);
   }
   loop = { stop, refresh, select, setLayer, walkTo, setPlay, enterStudio, leaveStudio, office: officeAct, setScenic(on){scenicMode=on;resize();}, panel() { panel.innerHTML = panelHTML(sc); } };
   if (studioKeep && Date.now() - studioKeep.at < 15 * 60e3 && isPlay()) enterStudio(studioKeep.k); else studioKeep = null;
-  if(isPlay()){cam.zoomT=characterView?.047:Math.min(cam.zoomT,.12);cam.zoom=cam.zoomT;cam.pitch=characterView?.16:Math.max(cam.pitch,.5);}else if(selected.kind==='core'&&(tw().camera||'scenic')==='scenic'&&tourIndex===null){scenicMode=true;cam={...CAM0,base:.85,pitch:.28,zoom:.85,zoomT:.85,tt:[0,1.1,0],tc:[0,1.1,0]};resize();}else focusFor(selected);
+  if(isPlay()){cam.zoomT=characterView?.047:Math.min(cam.zoomT,.12);cam.zoom=cam.zoomT;cam.pitch=characterView?.16:.3;}else if(selected.kind==='core'&&(tw().camera||'scenic')==='scenic'&&tourIndex===null){scenicMode=true;cam={...CAM0,base:.85,pitch:.28,zoom:.85,zoomT:.85,tt:[0,1.1,0],tc:[0,1.1,0]};resize();}else focusFor(selected);
   panel.innerHTML = panelHTML(sc);
   levelCheck(sc);
   requestAnimationFrame(frame);
@@ -1090,7 +1147,7 @@ export default {
       const same=activeId()===el.dataset.id;
       characterView=!(characterView&&same);
       store.update(s=>{s.settings.game={...(s.settings.game||{}),active:el.dataset.id};},{render:false});
-      cam.zoomT=characterView?.047:.1;cam.zoom=cam.zoomT;cam.pitch=characterView?.16:.62;cam.auto=false;
+      cam.zoomT=characterView?.047:.1;cam.zoom=cam.zoomT;cam.pitch=characterView?.16:.3;cam.auto=false;
       const c=gameRT.chars[el.dataset.id];if(characterView&&c){cam.base=Math.PI/2-c.yaw;cam.tt=[c.pos[0],c.pos[1]+.38,c.pos[2]];cam.tc=cam.tt.slice();}
       gameRT.at=null;loop?.panel();
     },

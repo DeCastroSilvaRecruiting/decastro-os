@@ -167,7 +167,8 @@ export function realisticAvatar(R, id, tag, fallback, cfg = {}) {
     fallback.groups.length = 0; // the stand-in is gone for good; dim/hl/only sets now see the realistic groups
   }).catch((e) => console.warn(`Realistic ${id} unavailable, keeping the stylised avatar:`, e.message || e));
 
-  function poseReal(pos, yaw, { walk = 0, phase = 0, wave = 0, t = 0, talk = 0, scale = 1, phone = 0 } = {}) {
+  function poseReal(pos, yaw, { walk = 0, phase = 0, wave = 0, t = 0, talk = 0, scale = 1, phone = 0, skin = true } = {}) {
+    if (!skin) return;   // not on screen: keep the last pose and save the CPU
     const { C, parts, k } = st, cl = C.clips, q = st.q;
     const idle = cl.idle, wk = cl.walk;
     const walkT = (((phase / (Math.PI * 2)) % 1) + 1) % 1 * (wk?.dur || 1);
