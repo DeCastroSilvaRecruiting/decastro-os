@@ -22,7 +22,7 @@ import random
 
 import bpy
 import bmesh
-from mathutils import Vector, noise
+from mathutils import Quaternion, Vector, noise
 
 from . import ART, MODELS, collection, read_json
 
@@ -152,7 +152,7 @@ class MB:
         ob[TAG] = 1
         coll.objects.link(ob)
         for k in keys:
-            ob.data.materials.append(painted(mat_name or f"FH {name}", rough) if k == "paint" else material(k))
+            ob.data.materials.append(painted(mat_name or f"FH {name}", rough) if k == "paint" else leafcard_material() if k == "leafcard" else material(k))
         return ob
 
 
@@ -508,7 +508,64 @@ def vine_row(mb, a, b, green, dark, rnd, segs=3, half=0.065, low=0.05, high=0.19
             mb.face(q, [dark, dark, top, top])
 
 
-def oak(mb, x, y, s, rnd, pine=False):
+def leaf_texture(name="DC leafcard texture", size=512, seed=7):
+    """A cluster of small leaves with a transparent background, drawn in Python (no downloads needed)."""
+    import numpy as np
+    img = bpy.data.images.get(name)
+    if img:
+        return img
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    rgba = np.zeros((size, size, 4), np.float32)
+    for _ in range(95):
+        r = 0.46 * np.sqrt(rng.random())
+        a = rng.random() * 2 * np.pi
+        cx, cy = 0.5 + r * np.cos(a), 0.5 + r * np.sin(a)
+        ang = rng.random() * np.pi
+        L, W = 0.07 + rng.random() * 0.05, 0.03 + rng.random() * 0.015
+        dx, dy = xx - cx, yy - cy
+        u = (dx * np.cos(ang) + dy * np.sin(ang)) / L
+        v = (-dx * np.sin(ang) + dy * np.cos(ang)) / W
+        wob = 1.0 + 0.12 * np.sin(u * 9.0)  # lobed edge, like an oak leaf
+        inside = (u * u + (v * wob) ** 2) < 1.0
+        shade = 0.62 + 0.38 * rng.random()
+        tone = np.array([0.36, 0.5, 0.2]) * shade + rng.normal(0, 0.03, 3)
+        g = (0.82 + 0.18 * (1 - np.abs(v))) [..., None] * tone  # lighter along the midrib
+        rgba[inside, :3] = g[inside]
+        rgba[inside, 3] = 1.0
+    img = bpy.data.images.new(name, size, size, alpha=True)
+    img.pixels.foreach_set(rgba[::-1].ravel())
+    img.pack()
+    return img
+
+
+def leafcard_material():
+    """Leaf cards: the leaf texture as base colour (tinted per tree by the painted colours) with an alpha cut-out."""
+    m = bpy.data.materials.get("DC leafcard")
+    if m:
+        return m
+    m = bpy.data.materials.new("DC leafcard")
+    m.use_nodes = True
+    nt = m.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = leaf_texture()
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    cut = nt.nodes.new("ShaderNodeMath")
+    cut.operation = "GREATER_THAN"
+    cut.inputs[1].default_value = 0.5
+    nt.links.new(tex.outputs["Alpha"], cut.inputs[0])
+    nt.links.new(cut.outputs[0], bsdf.inputs["Alpha"])
+    bsdf.inputs["Roughness"].default_value = 0.8
+    try:
+        m.surface_render_method = "DITHERED"
+    except Exception:
+        pass
+    return m
+
+
+def oak(mb, x, y, s, rnd, pine=False, cards=None):
+    """A tree: tapered trunk, a few limbs, a dark inner crown and leaf cards over it (cards gets (crown centre, face) pairs)."""
     z = height(x, y)
     bark = lin("#4b3c2e")
     th, tr = (0.95 if pine else 0.45) * s, 0.06 * s
@@ -516,33 +573,82 @@ def oak(mb, x, y, s, rnd, pine=False):
     for k in range(6):
         a0, a1 = k * math.pi / 3, (k + 1) * math.pi / 3
         p = lambda a, zz, rr: (x + math.cos(a) * rr, y + math.sin(a) * rr, zz)
-        mb.face([p(a0, z, tr), p(a1, z, tr), p(a1, z + th, tr * 0.7), p(a0, z + th, tr * 0.7)], bark)
+        mb.face([p(a0, z, tr * 1.25), p(a1, z, tr * 1.25), p(a1, z + th, tr * 0.7), p(a0, z + th, tr * 0.7)], bark)
     blobs = [(0, 0, th + 0.25 * s, 0.75 * s, 0.75 * s, 0.22 * s)] if pine else [
         (0, 0, th + 0.35 * s, 0.55 * s, 0.55 * s, 0.42 * s),
         (0.3 * s, 0.1 * s, th + 0.2 * s, 0.4 * s, 0.4 * s, 0.32 * s),
         (-0.25 * s, -0.2 * s, th + 0.25 * s, 0.42 * s, 0.4 * s, 0.34 * s),
         (0.05 * s, 0.32 * s, th + 0.3 * s, 0.36 * s, 0.34 * s, 0.3 * s),
         (-0.1 * s, -0.05 * s, th + 0.62 * s, 0.36 * s, 0.36 * s, 0.26 * s)]
+    # limbs from the trunk top towards each crown mass
+    for bx, by, bz, rx, ry, rz in blobs[1:]:
+        a = (x, y, z + th * 0.85)
+        b2 = (x + bx * 0.8, y + by * 0.8, z + bz - rz * 0.4)
+        d = Vector(b2) - Vector(a)
+        side = d.cross(Vector((0, 0, 1))).normalized() * 0.025 * s if d.length > 1e-6 else Vector((0.02, 0, 0))
+        mb.face([tuple(Vector(a) - side), tuple(Vector(a) + side), tuple(Vector(b2) + side * 0.5), tuple(Vector(b2) - side * 0.5)], darker(bark, 0.9))
     mb.mat = "leaves"
     hi, lo = (lin("#5c6f3c"), lin("#2f3f25")) if not pine else (lin("#4f6438"), lin("#2b3a22"))
     for bx, by, bz, rx, ry, rz in blobs:
+        c = Vector((x + bx, y + by, z + bz))
         bm = bmesh.new()
         bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
         bm.faces.ensure_lookup_table()
         hi_j, lo_j = jitter(hi, rnd, 0.1), jitter(lo, rnd, 0.1)
-        for f in bm.faces:
-            pts = []
-            cs = []
+        for f in bm.faces:  # inner crown, a little smaller and darker: it fills the gaps between cards
+            pts, cs = [], []
             for v in f.verts:
-                w = v.co * (1 + noise.noise(v.co * 2.3 + Vector((x, y, 0))) * 0.18)
-                pts.append((x + bx + w.x * rx, y + by + w.y * ry, z + bz + w.z * rz))
-                cs.append(mix(lo_j, hi_j, 0.5 + 0.5 * v.co.z))
+                w = v.co * 0.86 * (1 + noise.noise(v.co * 2.3 + Vector((x, y, 0))) * 0.18)
+                pts.append((c.x + w.x * rx, c.y + w.y * ry, c.z + w.z * rz))
+                cs.append(darker(mix(lo_j, hi_j, 0.5 + 0.5 * v.co.z), 0.75))
             mb.face(pts, cs)
         bm.free()
+        if cards is None:
+            continue
+        # leaf cards scattered over the crown surface, facing roughly outwards, tinted darker underneath
+        n = int((70 if not pine else 55) * (rx * ry + ry * rz + rx * rz) / (0.55 * 0.55 * 3 * s * s) * s)
+        for _ in range(max(18, n)):
+            d = Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))).normalized()
+            p = Vector((c.x + d.x * rx * rnd.uniform(0.85, 1.08), c.y + d.y * ry * rnd.uniform(0.85, 1.08), c.z + d.z * rz * rnd.uniform(0.85, 1.08)))
+            t1 = d.cross(Vector((0, 0, 1)))
+            t1 = t1.normalized() if t1.length > 1e-3 else Vector((1, 0, 0))
+            t1.rotate(Quaternion(d, rnd.uniform(0, math.pi)))
+            t2 = d.cross(t1).normalized()
+            t1, t2 = t1 * 0.2 * s, t2 * 0.2 * s
+            tint = mix(lo_j, hi_j, 0.35 + 0.65 * (0.5 + 0.5 * d.z))
+            mb.mat = "leafcard"
+            mb.face([tuple(p - t1 - t2), tuple(p + t1 - t2), tuple(p + t1 + t2), tuple(p - t1 + t2)], tint)
+            cards.append((len(mb.f) - 1, tuple(c)))
+            mb.mat = "leaves"
+
+
+def card_uvs_and_normals(ob, cards):
+    """Leaf cards get the whole leaf texture (uv 0–1) and normals pointing away from their crown centre, so light
+    wraps around the canopy like a real tree instead of showing every flat card."""
+    me = ob.data
+    uv = me.uv_layers.new(name="UVMap")
+    card_set = {fi: c for fi, c in cards}
+    normals = []
+    corner = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    for poly in me.polygons:
+        c = card_set.get(poly.index)
+        for j, li in enumerate(poly.loop_indices):
+            if c is not None:
+                uv.data[li].uv = corner[j % 4]
+                v = me.vertices[me.loops[li].vertex_index].co
+                normals.append(tuple((Vector(v) - Vector(c)).normalized()))
+            else:
+                uv.data[li].uv = (0.0, 0.0)
+                normals.append(tuple(poly.normal))
+    try:
+        me.normals_split_custom_set(normals)
+    except Exception as e:
+        print(f"Crown normals skipped: {e}")
 
 
 def build_trees(col, layout, rnd):
     mb = MB()
+    cards = []
     n = 0
     # No avenue on the entrance drive: the walking camera looks along it at the start point, so trees there
     # would stand between the camera and the characters.
@@ -561,10 +667,11 @@ def build_trees(col, layout, rnd):
         if math.hypot(ax + 10, az - 3.5) < 3.6:  # the dam
             continue
         p = app_to_bl([ax, 0, az])
-        oak(mb, p.x, p.y, rnd.uniform(0.8, 1.15), rnd, pine)
+        oak(mb, p.x, p.y, rnd.uniform(0.8, 1.15), rnd, pine, cards)
         n += 1
-    ob = mb.make("oak-trees", col, rough=0.95, split=0.5)
-    render_only(ob, subdiv=1, displace=0.06, size=0.15)
+    ob = mb.make("oak-trees", col, rough=0.95)
+    card_uvs_and_normals(ob, cards)
+    # (no render-time subdivision: the leaf cards must stay flat quads)
     print(f"Trees: {n}")
     return tag_model(ob, hides=["planting"])
 

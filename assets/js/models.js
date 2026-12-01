@@ -109,7 +109,7 @@ export async function gltfToMeshes(g, { extraMatrix = I4() } = {}) {
   for (const m of g.json.meshes || []) for (const p of m.primitives) { const ti = g.json.materials?.[p.material]?.pbrMetallicRoughness?.baseColorTexture?.index; if (ti != null) texUse.set(ti, (texUse.get(ti) || 0) + 1); }
   const atlasIndex = [...texUse.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
   const image = atlasIndex != null ? await textureImage(g, atlasIndex) : null;
-  const opaque = new Mesh(), glass = new Mesh();
+  const opaque = new Mesh(), glass = new Mesh(), foliage = new Mesh();
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   const scene = g.json.scenes?.[g.json.scene ?? 0] || { nodes: (g.json.nodes || []).map((_, i) => i) };
   const visit = (ni, parent) => {
@@ -125,7 +125,7 @@ export async function gltfToMeshes(g, { extraMatrix = I4() } = {}) {
     const emis = mat.emissiveFactor ? Math.max(...mat.emissiveFactor) * (mat.extensions?.KHR_materials_emissive_strength?.emissive_strength || 1) : 0;
     const rough = pbr.roughnessFactor ?? 1, metal = pbr.metallicFactor ?? (pbr.roughnessFactor === undefined ? 0 : 1);
     const blend = mat.alphaMode === 'BLEND' || bc[3] < 0.99;
-    const target = blend ? glass : opaque;
+    const kindOf = surfaceKind(mat.name), target = blend ? glass : kindOf === 7 ? foliage : opaque;
     const pos = accessor(g, p.attributes.POSITION), count = pos.length / 3;
     const nor = p.attributes.NORMAL != null ? accessor(g, p.attributes.NORMAL) : null;
     const uv = p.attributes.TEXCOORD_0 != null ? accessor(g, p.attributes.TEXCOORD_0) : null;
@@ -160,11 +160,11 @@ export async function gltfToMeshes(g, { extraMatrix = I4() } = {}) {
     for (let t = 0; t < idx.length; t += 3) target.tri(base + idx[t], base + idx[t + 1], base + idx[t + 2]);
   };
   for (const ni of scene.nodes || []) visit(ni, extraMatrix);
-  return { opaque, glass, bounds: { min, max }, image };
+  return { opaque, glass, foliage, bounds: { min, max }, image };
 }
 
 /** Blender material names (DC plaster, DC thatch, …) select the app's matching surface shading. */
-const SURFACES = [[/plaster|whitewash/i, 18], [/thatch/i, 32], [/timber|wood|bark/i, 17], [/paving|gravel/i, 20], [/stone/i, 2], [/leaves|foliage/i, 22], [/meadow|terrain/i, 33], [/water/i, 4], [/lamp|lantern/i, 27], [/glass|glazing/i, 26], [/tile/i, 19], [/fabric|linen/i, 16]];
+const SURFACES = [[/leafcard|leaf card/i, 7], [/plaster|whitewash/i, 18], [/thatch/i, 32], [/timber|wood|bark/i, 17], [/paving|gravel/i, 20], [/stone/i, 2], [/leaves|foliage/i, 22], [/meadow|terrain/i, 33], [/water/i, 4], [/lamp|lantern/i, 27], [/glass|glazing/i, 26], [/tile/i, 19], [/fabric|linen/i, 16]];
 export function surfaceKind(name) { if (!name) return 0; for (const [re, k] of SURFACES) if (re.test(name)) return k; return 0; }
 
 /** Placement from a manifest entry: translate · rotateY(deg) · uniform scale. */
@@ -223,7 +223,8 @@ export async function addModels(R, { bust = false, reg = null, islands = [], pro
         const tex = res.image && R.texture ? R.texture(res.image) : null;
         const go = R.addGroup(res.opaque, { pass: e.pass || 'opaque', shadow: e.shadow !== false, tag: 'model', center }); if (go) go.tex = tex; gs.push(go);
         if (!res.glass.empty) { const gg = R.addGroup(res.glass, { pass: 'glass', tag: 'model', center }); if (gg) gg.tex = tex; gs.push(gg); }
-        verts += res.opaque.n + res.glass.n; bounds = res.bounds;
+        if (!res.foliage.empty) { const gf = R.addGroup(res.foliage, { pass: 'foliage', shadow: e.shadow !== false, tag: 'model', center }); if (gf) gf.tex = tex; gs.push(gf); }
+        verts += res.opaque.n + res.glass.n + res.foliage.n; bounds = res.bounds;
       }
       if (e.island && spots.length) hides.add(`island-${e.island}`);
       const opaque = { n: verts }, glass = { n: 0 };

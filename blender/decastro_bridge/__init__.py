@@ -223,16 +223,20 @@ def island_local(app_pos, turn_deg):
     return [round(lx, 4), round(app_pos[1], 4), round(lz, 4)], round(turn_deg - math.degrees(th), 2)
 
 
-def gltf_export(path):
-    """Export the selection as .glb, with painted colours. Options differ between Blender versions, so fall back gracefully."""
+def gltf_export(path, colors=True):
+    """Export the selection as .glb. Painted models carry their colours per vertex; baked models carry a compact
+    WebP (or JPEG) texture atlas instead. Options differ between Blender versions, so fall back gracefully."""
     base = dict(filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_apply=True,
                 export_texcoords=True, export_normals=True, export_materials="EXPORT", export_cameras=False,
                 export_lights=False, export_animations=False)
-    for extra in ({"export_vertex_color": "ACTIVE"}, {"export_colors": True}, {}):
-        try:
-            return bpy.ops.export_scene.gltf(**base, **extra)
-        except TypeError:
-            continue
+    col = [{"export_vertex_color": "ACTIVE"}, {"export_colors": True}] if colors else [{"export_vertex_color": "NONE"}, {"export_colors": False}]
+    img = [{"export_image_format": "WEBP"}, {"export_image_format": "JPEG", "export_jpeg_quality": 86}, {}]
+    for c in col + [{}]:
+        for i in img:
+            try:
+                return bpy.ops.export_scene.gltf(**base, **c, **i)
+            except TypeError:
+                continue
     return bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_apply=True)
 
 
@@ -278,7 +282,7 @@ def export_models(report=print):
         bpy.context.view_layer.objects.active = root
         path = os.path.join(mdir, f"{name}.glb")
         try:
-            gltf_export(path)
+            gltf_export(path, colors=not root.get("dcos_baked"))
         finally:
             root.location = loc
             root.rotation_euler = rot
