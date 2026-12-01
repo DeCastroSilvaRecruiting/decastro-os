@@ -35,7 +35,7 @@ export function parseGLB(buf) {
   return { json, bin };
 }
 
-function accessor(g, i) {
+export function accessor(g, i) {
   const a = g.json.accessors[i], bv = g.json.bufferViews[a.bufferView ?? -1];
   const n = SIZE[a.type], T = COMP[a.componentType];
   const out = new Float32Array(a.count * n);
@@ -86,8 +86,8 @@ async function textureSamplers(g) {
 }
 
 /** The image behind a glTF texture, decoded at full size (up to 2048), for the GPU. Browser only. */
-const imageSource = (g, ti) => { const t = g.json.textures?.[ti]; return t ? t.source ?? t.extensions?.EXT_texture_webp?.source ?? t.extensions?.KHR_texture_basisu?.source : undefined; };
-async function textureImage(g, src) {
+export const imageSource = (g, ti) => { const t = g.json.textures?.[ti]; return t ? t.source ?? t.extensions?.EXT_texture_webp?.source ?? t.extensions?.KHR_texture_basisu?.source : undefined; };
+export async function textureImage(g, src) {
   const im = src != null ? g.json.images?.[src] : null;
   if (!im || im.bufferView == null || typeof createImageBitmap === 'undefined') return null;
   const bv = g.json.bufferViews[im.bufferView];

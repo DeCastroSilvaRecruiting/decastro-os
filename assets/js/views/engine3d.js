@@ -5,6 +5,7 @@
 import * as store from '../store.js';
 import * as K from '../knowledge.js';
 import { esc, icon, compact, fnum, toast, confirmBox, copyText, today, fmtDate, uid, openForm } from '../ui.js';
+import { realisticAvatar } from '../character.js';
 import { addAvatar, DEFAULT_AVATARS, SKIN, HAIR, HAIR_STYLES, FACIAL, TOPS, ACCESSORIES } from '../avatar.js';
 import * as GW from '../game-world.js';
 import * as WI from '../world-islands.js';
@@ -215,7 +216,8 @@ function start(canvas, overlay, panel) {
     .then((rep) => { window.__dcModels = rep; rep.filter((x) => !x.ok).forEach((x) => console.warn(`Model ${x.name} did not load: ${x.error}`)); requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(reveal))); })
     .catch((e) => { console.error('Models:', e); reveal(); });
   ensureChars();
-  const avs = { matthew: addAvatar(R, avatarCfg('matthew'), 'avatar'), lizzie: addAvatar(R, avatarCfg('lizzie'), 'avatar') };
+  // Realistic MPFB people take over from the stylised avatars as soon as their files load.
+  const avs = { matthew: realisticAvatar(R, 'matthew', 'avatar', addAvatar(R, avatarCfg('matthew'), 'avatar')), lizzie: realisticAvatar(R, 'lizzie', 'avatar', addAvatar(R, avatarCfg('lizzie'), 'avatar')) };
   const studioMesh=new Mesh();box(studioMesh,[0,-.01,0],12,.02,12,0,{col:hex('#c5bfaf'),mat:mt(.94,0,0,18)});
   const studioFloor=R.addGroup(studioMesh,{pass:'opaque',shadow:false,tag:'studio'});
   window.__dcTower = { cam: () => cam, select: (x) => loop?.select(x), sc: () => curSc, R, game: gameRT, walk: (k) => loop?.walkTo(k) };

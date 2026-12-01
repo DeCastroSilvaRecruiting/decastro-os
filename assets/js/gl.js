@@ -263,6 +263,7 @@ void main(){
   float rough = vMat.x, metal = vMat.y, emis = vMat.z;
   vec4 texel = vec4(1.); bool textured = uHasAlbedo > 0.5 && vUV.x > -5.;
   if (textured) texel = texture(uAlbedo, vUV);
+  if (uHasAlbedo > 1.5 && texel.a < 0.5) discard;   // cut-out cards (hair, brows, lashes) take their outline from alpha
   vec3 base = pow(vCol.rgb*texel.rgb, vec3(2.2));
   vec3 alb = base; vec3 em = vec3(0.); float alpha = 1.; float ao = 1.;
 
@@ -762,13 +763,15 @@ export class Renderer {
   addGroup(mesh, o = {}) {
     if (mesh.empty) return null;
     const gl = this.gl, vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-    const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mesh.v), gl.STATIC_DRAW);
+    const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, mesh.v instanceof Float32Array ? mesh.v : new Float32Array(mesh.v), o.dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mesh.idx), gl.STATIC_DRAW);
     const S = 64; [[0, 3, 0], [1, 3, 12], [2, 4, 24], [3, 4, 40], [4, 2, 56]].forEach(([i, n, off]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, S, off); });
     gl.bindVertexArray(null);
     const g = { vao, vb, ib, count: mesh.idx.length, pass: o.pass || 'opaque', shadow: !!o.shadow, center: o.center || [0, 3, 0], tag: o.tag || '', part: o.part || '', hidden: !!(o.part && this.hiddenParts && this.hiddenParts.has(o.part)), dim: 1, hl: 0, occ: 0, model: IDENT.slice() };
     this.groups.push(g); return g;
   }
+  /** Replace a dynamic group's vertex data (same layout and count), e.g. a skinned character's posed vertices. */
+  updateGroup(g, data) { const gl = this.gl; gl.bindBuffer(gl.ARRAY_BUFFER, g.vb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data); }
   removeTag(tag) { const gl = this.gl; this.groups = this.groups.filter((g) => { if (g.tag !== tag) return true; gl.deleteVertexArray(g.vao); gl.deleteBuffer(g.vb); gl.deleteBuffer(g.ib); return false; }); }
 
   addParticles(seeds, o) {
@@ -816,7 +819,7 @@ export class Renderer {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex); this.ui(P.main, 'uShadow', 0);
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.portraitTex);this.ui(P.main,'uPortrait',1);this.u(P.main,'uPortraitReady',this.portraitReady);{const L=(F.lights||[]).slice(0,8),a4=new Float32Array(32),a3=new Float32Array(24);L.forEach((x,i)=>{a4.set([x.p[0],x.p[1],x.p[2],x.r],i*4);a3.set(x.c,i*3);});gl.uniform4fv(gl.getUniformLocation(P.main.id,'uPL'),a4);gl.uniform3fv(gl.getUniformLocation(P.main.id,'uPC'),a3);this.ui(P.main,'uPLN',L.length);}gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.screenTex);this.ui(P.main,'uScreen',2);this.ui(P.main,'uAlbedo',3);gl.activeTexture(gl.TEXTURE0);
     let boundTex = null;
-    const draw = (g, back) => { if(!visible(g))return; const tx = g.tex || this.white; if (tx !== boundTex) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, tx); gl.activeTexture(gl.TEXTURE0); boundTex = tx; } this.u(P.main, 'uHasAlbedo', g.tex ? 1 : 0); this.u(P.main, 'uModel', g.model); this.u(P.main, 'uDim', g.dim); this.u(P.main, 'uHL', g.hl); this.u(P.main, 'uOcc', g.occ); this.u(P.main, 'uPassBack', back); gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0); };
+    const draw = (g, back) => { if(!visible(g))return; const tx = g.tex || this.white; if (tx !== boundTex) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, tx); gl.activeTexture(gl.TEXTURE0); boundTex = tx; } this.u(P.main, 'uHasAlbedo', g.tex ? (g.cutout ? 2 : 1) : 0); this.u(P.main, 'uModel', g.model); this.u(P.main, 'uDim', g.dim); this.u(P.main, 'uHL', g.hl); this.u(P.main, 'uOcc', g.occ); this.u(P.main, 'uPassBack', back); gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0); };
     gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
     for (const g of this.groups) if (g.pass === 'opaque') draw(g, 0);
     gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
