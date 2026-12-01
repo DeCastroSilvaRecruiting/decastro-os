@@ -142,7 +142,7 @@ export function addAvatar(R,a,tag){
   }
   g.phone.hidden=phone<.05;
   // the phone turns its screen up towards the face as the forearm lifts
-  if(!g.phone.hidden)g.phone.model=mul(g.foreR.model,pivot([-.108,.336,.03],RX(-.75*phone)));
+  g.phone.model=mul(g.foreR.model,pivot([-.108,.336,.03],RX(-.75*phone)));
  },set dim(v){for(const x of Object.values(g))x.dim=v;},set hl(v){for(const x of Object.values(g))x.hl=v;}};
 }
 export const AVATAR_HEIGHT=.745;
