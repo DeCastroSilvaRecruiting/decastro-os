@@ -217,7 +217,7 @@ function start(canvas, overlay, panel) {
     .catch((e) => { console.error('Models:', e); reveal(); });
   ensureChars();
   // Realistic MPFB people take over from the stylised avatars as soon as their files load.
-  const avs = { matthew: realisticAvatar(R, 'matthew', 'avatar', addAvatar(R, avatarCfg('matthew'), 'avatar')), lizzie: realisticAvatar(R, 'lizzie', 'avatar', addAvatar(R, avatarCfg('lizzie'), 'avatar')) };
+  const avs = { matthew: realisticAvatar(R, 'matthew', 'avatar', addAvatar(R, avatarCfg('matthew'), 'avatar'), avatarCfg('matthew')), lizzie: realisticAvatar(R, 'lizzie', 'avatar', addAvatar(R, avatarCfg('lizzie'), 'avatar'), avatarCfg('lizzie')) };
   const studioMesh=new Mesh();box(studioMesh,[0,-.01,0],12,.02,12,0,{col:hex('#c5bfaf'),mat:mt(.94,0,0,18)});
   const studioFloor=R.addGroup(studioMesh,{pass:'opaque',shadow:false,tag:'studio'});
   window.__dcTower = { cam: () => cam, select: (x) => loop?.select(x), sc: () => curSc, R, game: gameRT, walk: (k) => loop?.walkTo(k) };

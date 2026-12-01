@@ -116,7 +116,7 @@ function sampleInto(clip, time, node, out) {
  * Wrap a procedural avatar with its realistic counterpart. Same interface as addAvatar(): pose(), groups, dim, hl.
  * The realistic one takes over as soon as it has loaded.
  */
-export function realisticAvatar(R, id, tag, fallback) {
+export function realisticAvatar(R, id, tag, fallback, cfg = {}) {
   const st = { ready: false, groups: [], skin: null, data: null, phone: null };
   const api = {
     get groups() { return [...fallback.groups, ...st.groups]; },
@@ -130,7 +130,9 @@ export function realisticAvatar(R, id, tag, fallback) {
     if (!R.gl || R.disposed) return;
     const k = AVATAR_HEIGHT / C.height;
     const parts = C.parts.map((pt) => {
-      const m = new Mesh(), mat = mt(pt.sf.rough, 0, 0, pt.sf.kind), col = [...pt.col, 1];
+      const m = new Mesh(), mat = mt(pt.sf.rough, 0, 0, pt.sf.kind);
+      // hair takes the wardrobe's hair colour (the textures are a mid-grey brown, so the tint is lifted to match)
+      const col = pt.sf.kind === 23 && cfg.hair ? [...hex(cfg.hair).slice(0, 3).map((c) => Math.min(1, c * 2.4)), 1] : [...pt.col, 1];
       for (let v = 0; v < pt.count; v++) m.vert([pt.pos[v * 3], pt.pos[v * 3 + 1], pt.pos[v * 3 + 2]], [pt.nor[v * 3], pt.nor[v * 3 + 1], pt.nor[v * 3 + 2]], col, mat, pt.uv ? [pt.uv[v * 2], pt.uv[v * 2 + 1]] : [-9, -9]);
       m.v = Float32Array.from(m.v); m.idx = pt.idx;
       const grp = R.addGroup(m, { pass: 'opaque', shadow: true, tag, dynamic: true });
