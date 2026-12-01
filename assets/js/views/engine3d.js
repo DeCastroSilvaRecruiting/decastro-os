@@ -16,6 +16,7 @@ import { Renderer, skyAt, M, V, TAU, Mesh, box, sphere, hex, mt } from '../gl.js
 import * as T from '../farm-scene.js';
 import { addModels } from '../models.js';
 import { buildInterior, drawScreen, OFFICES } from '../interior.js';
+import * as OFF from '../office.js';
 import { ESTATE_TOUR } from '../farm-tour.js';
 import { game, LEVELS } from '../empire-game.js';
 import { fxWarning, procureAlerts } from '../procure-data.js';
@@ -26,6 +27,9 @@ export const LAYERS = [['pipeline', 'Pipeline'], ['attention', 'Needs you'], ['p
 const SKIES = [['live', 'Live sky'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']];
 let discovery = null;
 let interior = null;   // { k, scene, cam, only, canvas, drawn } while inside a workshop or HQ studio
+let studioKeep = null; // { k, at }: the studio you are in, so a page redraw puts you back in the room
+/** Outdoor figure scale: people stand about a door's height beside the Cape Dutch buildings (interiors use full scale). */
+const FIG = 0.42;
 
 // ---------- Model ----------
 const CAM0 = { base: 0.85, pitch: 0.85, zoom: 1, zoomT: 1, ty: 0.5, auto: false, swayAmp: 0.8, phase: 0 };
@@ -162,17 +166,37 @@ function start(canvas, overlay, panel) {
   doorButton.className = 'btn primary farm-door-btn'; doorButton.hidden = true;
   canvas.parentElement.append(doorButton);
   doorButton.addEventListener('click', (e) => { e.stopPropagation(); doorButton.blur(); if (interior) leaveStudio(); else if (gameRT.at && GW.WORKSHOPS[gameRT.at]) enterStudio(gameRT.at); });
+  const officeEl = document.createElement('div'); officeEl.className = 'office-console'; officeEl.hidden = true;
+  canvas.parentElement.append(officeEl);
+  const drawConsole = () => {
+    if (!interior) { officeEl.hidden = true; return; }
+    const k = interior.k, W0 = GW.WORKSHOPS[k], arts = (W0?.domain ? wikiArticles.filter((a) => a.domain === W0.domain) : wikiArticles.slice().sort((a, b) => String(b.updated || '').localeCompare(String(a.updated || ''))));
+    officeEl.hidden = false; officeEl.classList.toggle('folded', !OFF.ui.open); officeEl.style.setProperty('--acc', accentOf(k));
+    const keepScroll = officeEl.querySelector('.oc-body')?.scrollTop || 0;
+    officeEl.innerHTML = OFF.consoleHTML(k, { sc, stat: placeStat(sc, k), tasks: tasksAt(k), accent: accentOf(k), articles: arts, level: sc.G.level });
+    const b = officeEl.querySelector('.oc-body'); if (b) b.scrollTop = keepScroll;
+  };
   const updateDoor = () => {
     const k = interior ? interior.k : isPlay() && !characterView && gameRT.at && GW.WORKSHOPS[gameRT.at] && !gameRT.chars[activeId()].path.length ? gameRT.at : null;
     const label = !k ? '' : interior ? '← Step outside' : `Enter ${GW.WORKSHOPS[k].title.split(' · ')[0]} →`;
     if (doorButton.textContent !== label) doorButton.textContent = label;
     if (doorButton.hidden !== !k) doorButton.hidden = !k;
+    doorButton.classList.toggle('inside', !!interior);
   };
   const ambient=T.buildAmbient(R),motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
   // Farmhouse and its ground-level entrance are part of the farm scene.
   const slots = T.buildDistricts(R, store.get()); GW.setIslands(slots);
   // Blender models (assets/models/manifest.json) load in the background and join the world when ready.
-  addModels(R, { reg, islands: slots }).then((rep) => { window.__dcModels = rep; rep.filter((x) => !x.ok).forEach((x) => console.warn(`Model ${x.name} did not load: ${x.error}`)); }).catch((e) => console.error('Models:', e));
+  // The finished estate is shown only once the Blender models are in, so the placeholder world never flashes up first.
+  const veil = document.createElement('div'); veil.className = 'farm-veil';
+  veil.innerHTML = '<div class="farm-veil-inner"><div class="farm-veil-ring"></div><div class="eyebrow">DE CASTRO ESTATE</div><div class="farm-veil-text">Preparing the estate…</div><div class="farm-veil-bar"><i></i></div></div>';
+  if (!studioKeep) canvas.parentElement.append(veil);
+  let revealed = false;
+  const reveal = () => { if (revealed) return; revealed = true; veil.classList.add('gone'); setTimeout(() => veil.remove(), 800); };
+  setTimeout(reveal, 20000);
+  addModels(R, { reg, islands: slots, progress: (n, total) => { const b = veil.querySelector('.farm-veil-bar i'); if (b) b.style.width = `${Math.round((n / Math.max(1, total)) * 100)}%`; } })
+    .then((rep) => { window.__dcModels = rep; rep.filter((x) => !x.ok).forEach((x) => console.warn(`Model ${x.name} did not load: ${x.error}`)); requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(reveal))); })
+    .catch((e) => { console.error('Models:', e); reveal(); });
   ensureChars();
   const avs = { matthew: addAvatar(R, avatarCfg('matthew'), 'avatar'), lizzie: addAvatar(R, avatarCfg('lizzie'), 'avatar') };
   const studioMesh=new Mesh();box(studioMesh,[0,-.01,0],12,.02,12,0,{col:hex('#c5bfaf'),mat:mt(.94,0,0,18)});
@@ -223,15 +247,15 @@ function start(canvas, overlay, panel) {
     const lastT = gameRT.trail[gameRT.trail.length - 1];
     if (!lastT || V.len(V.sub(act.pos, lastT)) > 0.06) { gameRT.trail.push(act.pos.slice()); if (gameRT.trail.length > 80) gameRT.trail.shift(); }
     const gap = V.len([act.pos[0] - fol.pos[0], 0, act.pos[2] - fol.pos[2]]);
-    if (act.path.length && gap > 0.6 && gameRT.trail.length > 9) { fol.path = [gameRT.trail[gameRT.trail.length - 9]]; fol.goal = null; }
-    else if (!act.path.length && !fol.path.length && gap > 0.75) { const q = GW.toPolar(act.pos), side = q.r > 5.2 ? GW.toXYZ(q.deg + 4.2, q.r) : GW.toXYZ(q.deg, Math.min(5.0, q.r + 0.42)); fol.path = [side]; fol.goal = { faceTo: act }; }
+    if (act.path.length && gap > 0.34 && gameRT.trail.length > 6) { fol.path = [gameRT.trail[gameRT.trail.length - 6]]; fol.goal = null; }
+    else if (!act.path.length && !fol.path.length && gap > 0.42) { const q = GW.toPolar(act.pos), side = q.r > 5.2 ? GW.toXYZ(q.deg + 2.0, q.r) : GW.toXYZ(q.deg, Math.min(5.0, q.r + 0.2)); fol.path = [side]; fol.goal = { faceTo: act }; }
     for (const id of ['matthew', 'lizzie']) {
       const c = gameRT.chars[id];
       if (c.path.length) {
         const tg = c.path[0], dx = tg[0] - c.pos[0], dz = tg[2] - c.pos[2], dist = Math.hypot(dx, dz), end = c.path[c.path.length - 1], far = Math.hypot(end[0] - c.pos[0], end[2] - c.pos[2]), sp = (id === activeId() ? 1.25 : 1.45) * (1 + Math.min(1.6, far / 5)) * dt;
         if (dist <= sp) { c.pos = tg.slice(); c.path.shift(); } else { c.pos = [c.pos[0] + (dx / dist) * sp, c.pos[1] + (tg[1] - c.pos[1]) * Math.min(1, sp / dist), c.pos[2] + (dz / dist) * sp]; }
         if (dist > 1e-4) { let d = Math.atan2(dx, dz) - c.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); c.yaw += d * Math.min(1, dt * 10); }
-        c.phase += Math.min(dist, sp) * 17; c.walk += (1 - c.walk) * Math.min(1, dt * 8);
+        c.phase += Math.min(dist, sp) * 17 / FIG; c.walk += (1 - c.walk) * Math.min(1, dt * 8);
         if (!c.path.length) arrive(id, c, t);
       } else c.walk += (0 - c.walk) * Math.min(1, dt * 6);
       if (!c.path.length && c.faceYaw != null) { let d = c.faceYaw - c.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); c.yaw += d * Math.min(1, dt * 6); }
@@ -250,7 +274,7 @@ function start(canvas, overlay, panel) {
     tourIndex=null; if (interior) leaveStudio();
     const c = gameRT.chars[activeId()], place = k ? GW.placeOf(k) : null;
     if (k && !place) return;
-    characterView=false;cam.zoomT=.24;cam.pitch=.78;
+    characterView=false;cam.zoomT=.1;cam.pitch=.62;
     c.path = GW.route(c.pos, place || spot); if(!c.path.length){toast('Choose a clear spot on the farm or a workshop entrance.','info');return;} c.goal = place; c.faceYaw = null;
     gameRT.at = null; selected = { kind: 'core', id: null }; panel.innerHTML = panelHTML(sc);
   }
@@ -275,11 +299,21 @@ function start(canvas, overlay, panel) {
     const scene = buildInterior(R, { k, pillars, stages: stageCounts() });
     interior = { k, scene, canvas: document.createElement('canvas'), drawn: -1e9, cam: { yaw: scene.view.yaw, pitch: scene.view.pitch, dist: scene.view.dist, distT: scene.view.dist } };
     interior.only = new Set([...scene.groups, ...avs.matthew.groups, ...avs.lizzie.groups]);
-    gameRT.at = k; panel.innerHTML = panelHTML(sc);
+    interior.fx = [];
+    gameRT.at = k; studioKeep = { k, at: Date.now() }; panel.innerHTML = panelHTML(sc); drawConsole(); reveal();
   }
-  function leaveStudio() { if (!interior) return; interior = null; R.removeTag('interior'); panel.innerHTML = panelHTML(sc); }
+  function leaveStudio() { if (!interior) return; interior = null; studioKeep = null; R.removeTag('interior'); panel.innerHTML = panelHTML(sc); drawConsole(); }
+  function officeAct(op, el) {
+    if (!interior) return;
+    const r = OFF.act(op, el, interior.k);
+    if (r && (r.xp || r.msg) && !['tab', 'fold'].includes(op)) { refresh(); interior.drawn = -1e9; }
+    if (r?.xp) interior.fx.push({ text: `+${r.xp} XP`, sub: r.msg, t0: performance.now(), big: !!r.big });
+    if (r?.msg) toast(r.xp ? `${r.msg}: +${r.xp} XP` : r.msg, r.bad ? 'warn' : 'ok');
+    drawConsole();
+  }
   const onKey = (e) => {
-    if (e.key === 'Escape' && interior) leaveStudio();
+    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
+    if (e.key === 'Escape' && interior && !typing) leaveStudio();
     else if ((e.key === 'e' || e.key === 'E' || e.key === 'Enter') && !interior && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement?.tagName || '') && isPlay() && gameRT.at && GW.WORKSHOPS[gameRT.at]) enterStudio(gameRT.at);
   };
   window.addEventListener('keydown', onKey);
@@ -296,11 +330,21 @@ function start(canvas, overlay, panel) {
     const eye = V.add(S.target, V.mul(dir, Math.max(0.25, reach)));
     view = M.look(eye, S.target, [0, 1, 0]);
     const proj = M.persp((56 * Math.PI) / 180, W / H, 0.03, 60);
+    const pulse = (I.fx || []).reduce((m, f) => Math.max(m, 1 - (now - f.t0) / 700), 0);
     const e = skyAt(skyHour(tw().sky));
     Object.assign(e, { groundY: -0.06, islandR: 0, uSand: [0.28, 0.34, 0.22], uFog: 0, uSunDir: V.norm([0.35, 1, 0.25]), uSunCol: [1.7, 1.66, 1.58], uAmbSky: [0.2, 0.22, 0.27], uAmbGnd: [0.07, 0.07, 0.08], bloom: 0.7, bloomThresh: 1.0, exposure: 1.0, grade: [1.0, 1.0, 1.03] });
-    try { vp = R.render({ view, proj, eye, t, motionTime: motionPreference.matches ? 0 : t, env: e, sunTarget: S.center, shadowRadius: 4.2, only: I.only, lights: S.lights }); } catch (err) { console.error(err); stop(); return; }
+    try { vp = R.render({ view, proj, eye, t, motionTime: motionPreference.matches ? 0 : t, env: e, sunTarget: S.center, shadowRadius: 4.2, only: I.only, lights: pulse > 0 ? S.lights.map((L) => ({ ...L, c: L.c.map((x) => x * (1 + pulse * 1.4)) })) : S.lights }); } catch (err) { console.error(err); stop(); return; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); hits = [];
-    const title = (GW.WORKSHOPS[I.k]?.title || 'Studio'), msg = `Inside ${title} · drag to look around · scroll to zoom · Esc to step outside`;
+    const title = (GW.WORKSHOPS[I.k]?.title || 'Studio').split(' · ')[0], msg = `Inside ${title} · drag to look around · Esc to step outside`;
+    I.fx = (I.fx || []).filter((f) => now - f.t0 < 2200);
+    for (const f of I.fx) {
+      const u = (now - f.t0) / 2200, a = u < 0.15 ? u / 0.15 : 1 - Math.max(0, (u - 0.55) / 0.45), y = H * 0.42 - u * 70;
+      ctx.globalAlpha = Math.max(0, a); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = `800 ${f.big ? 46 : 34}px Inter, system-ui, sans-serif`; ctx.fillStyle = '#ffe39a'; ctx.shadowColor = 'rgba(255,200,80,0.8)'; ctx.shadowBlur = 24;
+      ctx.fillText(f.text, W * 0.36, y); ctx.shadowBlur = 0;
+      if (f.sub) { ctx.font = '600 14px Inter, system-ui, sans-serif'; ctx.fillStyle = '#f3efe6'; ctx.fillText(f.sub, W * 0.36, y + (f.big ? 36 : 28)); }
+      ctx.globalAlpha = 1;
+    }
     ctx.font = '600 11.5px Inter, system-ui, sans-serif'; const tw0 = ctx.measureText(msg).width + 24;
     ctx.fillStyle = 'rgba(10,14,20,0.72)'; ctx.beginPath(); ctx.roundRect?.((W - tw0) / 2, 62, tw0, 26, 13); ctx.fill();
     ctx.fillStyle = '#e8e6e0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(msg, W / 2, 75);
@@ -323,11 +367,11 @@ function start(canvas, overlay, panel) {
     while(simulation>0.000001){const step=Math.min(simulation,.04);stepChars(step,t);simulation-=step;}
     for (const id of ['matthew', 'lizzie']) {
       const c = gameRT.chars[id], wave = Math.max(0, 1 - Math.abs(t - c.waveAt - 0.9) / 0.9) * (c.waveAt ? 1 : 0);
-      avs[id].pose(c.pos, c.yaw, { walk: c.walk, phase: c.phase, wave: Math.min(1, wave * 1.6), t });
+      avs[id].pose(c.pos, c.yaw, { walk: c.walk, phase: c.phase, wave: Math.min(1, wave * 1.6), t, scale: characterView ? 1 : FIG });
     }
     if (P) {
       const a = gameRT.chars[activeId()].pos;
-      cam.tt = [a[0], a[1] + 0.38, a[2]];
+      cam.tt = [a[0], a[1] + (characterView ? 0.38 : 0.38 * FIG + 0.03), a[2]];
       if (!characterView && !drag.on && now - lastInteract > 2500) { const ar = GW.toPolar(a).r, want = Math.atan2(a[2], a[0]) + (ar > WI.RIM + 1 ? Math.PI + 0.35 : ar < 5.2 ? 0.55 : 0.12); let d = want - cam.base; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.base += d * (1 - Math.exp(-dt * 0.0016)); }
     }
     updateDoor();
@@ -473,7 +517,7 @@ function start(canvas, overlay, panel) {
       if (a && !characterView) { pill('Venture HQ', a.x, a.y, { size: W < 620 ? 10 : 11.5, hit: { kind: 'place', id: 'hq' } }); }
       for (const id of ['matthew', 'lizzie']) {
         if(characterView)continue;
-        const c = gameRT.chars[id], q = P([c.pos[0], c.pos[1] + 0.8, c.pos[2]]); if (!q) continue;
+        const c = gameRT.chars[id], q = P([c.pos[0], c.pos[1] + 0.8 * FIG + 0.05, c.pos[2]]); if (!q) continue;
         const on = id === activeId();
         ctx.font = `${on ? 700 : 600} 11px Inter, system-ui, sans-serif`; const nm = avatarCfg(id).name, w = ctx.measureText(nm).width + 18;
         ctx.fillStyle = on ? 'rgba(226,196,119,0.95)' : 'rgba(8,13,22,0.72)'; rrect(q.x - w / 2, q.y - 10, w, 20, 10); ctx.fill();
@@ -616,21 +660,22 @@ function start(canvas, overlay, panel) {
   function select(s) { tourIndex=null; selected = { kind: s.kind, id: s.id }; ptab = 'needs'; if (!isPlay()) focusFor(s); rebuildDynamic(); panel.innerHTML = panelHTML(sc); }
   function refresh() { sc = buildScene(store.get()); curSc = sc; rebuildDynamic(); panel.innerHTML = panelHTML(sc); levelCheck(sc); }
   function setLayer() { rebuildDynamic(); panel.innerHTML = panelHTML(sc); }
-  function stop() { running = false; window.removeEventListener('keydown', onKey); interior = null; cameraJourney=null;tourIndex=null;scenicMode=false;ro.disconnect(); R.dispose(); }
+  function stop() { running = false; window.removeEventListener('keydown', onKey); interior = null; officeEl.remove(); cameraJourney=null;tourIndex=null;scenicMode=false;ro.disconnect(); R.dispose(); }
   function setPlay(on) {
     if (interior) leaveStudio();
     tourIndex=null;scenicMode=false;cameraJourney=null;characterView=false;
     resize();
-    if (on) { cam.zoomT = 0.24; cam.pitch = 0.78; cam.auto = false; } else { cam.tt = [0, 0.5, 0]; cam.zoomT = 1; cam.pitch = CAM0.pitch; gameRT.at = null; }
+    if (on) { cam.zoomT = 0.1; cam.pitch = 0.62; cam.auto = false; } else { cam.tt = [0, 0.5, 0]; cam.zoomT = 1; cam.pitch = CAM0.pitch; gameRT.at = null; }
     selected = { kind: 'core', id: null }; panel.innerHTML = panelHTML(sc);
   }
-  loop = { stop, refresh, select, setLayer, walkTo, setPlay, enterStudio, leaveStudio, setScenic(on){scenicMode=on;resize();}, panel() { panel.innerHTML = panelHTML(sc); } };
-  if(isPlay()){cam.zoomT=characterView?.047:Math.min(cam.zoomT,.3);cam.zoom=cam.zoomT;cam.pitch=characterView?.16:Math.max(cam.pitch,.6);}else if(selected.kind==='core'&&(tw().camera||'scenic')==='scenic'&&tourIndex===null){scenicMode=true;cam={...CAM0,base:.85,pitch:.28,zoom:.85,zoomT:.85,tt:[0,1.1,0],tc:[0,1.1,0]};resize();}else focusFor(selected);
+  loop = { stop, refresh, select, setLayer, walkTo, setPlay, enterStudio, leaveStudio, office: officeAct, setScenic(on){scenicMode=on;resize();}, panel() { panel.innerHTML = panelHTML(sc); } };
+  if (studioKeep && Date.now() - studioKeep.at < 15 * 60e3 && isPlay()) enterStudio(studioKeep.k); else studioKeep = null;
+  if(isPlay()){cam.zoomT=characterView?.047:Math.min(cam.zoomT,.12);cam.zoom=cam.zoomT;cam.pitch=characterView?.16:Math.max(cam.pitch,.5);}else if(selected.kind==='core'&&(tw().camera||'scenic')==='scenic'&&tourIndex===null){scenicMode=true;cam={...CAM0,base:.85,pitch:.28,zoom:.85,zoomT:.85,tt:[0,1.1,0],tc:[0,1.1,0]};resize();}else focusFor(selected);
   panel.innerHTML = panelHTML(sc);
   levelCheck(sc);
   requestAnimationFrame(frame);
 }
-const clampZ = (z) => Math.max(isPlay() ? 0.1 : 0.32, Math.min(isPlay() ? 0.9 : 2.8, z));
+const clampZ = (z) => Math.max(isPlay() ? 0.045 : 0.32, Math.min(isPlay() ? 0.9 : 2.8, z));
 
 /** Celebrate a level reached since the owner last looked. */
 function levelCheck(sc) {
@@ -1013,6 +1058,7 @@ export default {
     goto(el) { if (!isPlay()) { setTower({ play: true }); loop?.setPlay(true); document.querySelector('.eng-play')?.classList.add('on'); } loop?.walkTo(el.dataset.id); },
     enterStudio(el) { if (!isPlay()) { setTower({ play: true }); loop?.setPlay(true); const b = document.querySelector('.eng-play'); if (b) { b.textContent = '■ Exit game'; b.classList.add('on'); } } loop?.enterStudio?.(el.dataset.id); },
     leaveStudio() { loop?.leaveStudio?.(); },
+    oc(el) { loop?.office?.(el.dataset.op, el); },
     leavePlace() { loop?.leaveStudio?.(); gameRT.at = null; selected = { kind: 'core', id: null }; loop?.panel(); },
     wtab(el) { gameRT.wtab = el.dataset.tab; loop?.panel(); },
     playAs(el) { store.update((s) => { s.settings.game = { ...(s.settings.game || {}), active: el.dataset.id }; }, { render: false }); gameRT.at = null; loop?.panel(); toast(`Playing as ${avatarCfg(el.dataset.id).name}`, 'ok'); },
@@ -1020,7 +1066,7 @@ export default {
       const same=activeId()===el.dataset.id;
       characterView=!(characterView&&same);
       store.update(s=>{s.settings.game={...(s.settings.game||{}),active:el.dataset.id};},{render:false});
-      cam.zoomT=characterView?.047:.24;cam.zoom=cam.zoomT;cam.pitch=characterView?.16:.78;cam.auto=false;
+      cam.zoomT=characterView?.047:.1;cam.zoom=cam.zoomT;cam.pitch=characterView?.16:.62;cam.auto=false;
       const c=gameRT.chars[el.dataset.id];if(characterView&&c){cam.base=Math.PI/2-c.yaw;cam.tt=[c.pos[0],c.pos[1]+.38,c.pos[2]];cam.tc=cam.tt.slice();}
       gameRT.at=null;loop?.panel();
     },

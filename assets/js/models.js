@@ -176,16 +176,21 @@ function islandMatrix(sl, e) {
   return o;
 }
 
-export async function addModels(R, { bust = false, reg = null, islands = [] } = {}) {
+export async function addModels(R, { bust = false, reg = null, islands = [], progress = null } = {}) {
   const man = await loadManifest(bust), report = [];
   R.removeTag('model');
-  const hides = new Set(), takeovers = [];
-  for (const e of man.models || []) {
-    if (e.hide) { report.push({ name: e.name, ok: true, hidden: true }); continue; }
+  const hides = new Set(), takeovers = [], list = man.models || [];
+  // Download every model at once; build them in manifest order as they arrive.
+  const fetches = list.map((e) => (e.hide ? null : fetch(`assets/models/${e.file}${bust ? `?t=${Date.now()}` : ''}`, { cache: bust ? 'no-store' : 'no-cache' })
+    .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }).catch((err) => err)));
+  let done = 0;
+  for (const [idx, e] of list.entries()) {
+    progress?.(done, list.length);
+    if (e.hide) { report.push({ name: e.name, ok: true, hidden: true }); done++; continue; }
     try {
-      const r = await fetch(`assets/models/${e.file}${bust ? `?t=${Date.now()}` : ''}`, { cache: bust ? 'no-store' : 'no-cache' });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const g = parseGLB(await r.arrayBuffer());
+      const buf = await fetches[idx]; done++;
+      if (buf instanceof Error) throw buf;
+      const g = parseGLB(buf);
       const spots = e.island ? (islands || []).filter((sl) => sl.theme === e.island) : [null];
       const gs = [];
       let verts = 0, bounds = null;
@@ -205,6 +210,7 @@ export async function addModels(R, { bust = false, reg = null, islands = [] } = 
     } catch (err) { report.push({ name: e.name, ok: false, error: String(err.message || err) }); }
   }
   // Built-in parts stood in for by a model that loaded are hidden (also any rebuilt later, e.g. the hills on level-up).
+  progress?.(list.length, list.length);
   R.hiddenParts = hides;
   for (const g of R.groups) if (g.part) g.hidden = hides.has(g.part);
   const cleared = new Set();

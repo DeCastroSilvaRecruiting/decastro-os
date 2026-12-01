@@ -123,8 +123,8 @@ export function avatarMeshes(a){
 }
 export function addAvatar(R,a,tag){
  const meshes=avatarMeshes(a),g={};for(const [k,m]of Object.entries(meshes))g[k]=R.addGroup(m,{pass:'opaque',shadow:true,tag});
- return {groups:Object.values(g),pose(pos,yaw,{walk=0,phase=0,wave=0,t=0,talk=0}={}){
-  const bob=(1-Math.cos(phase*2))*.002*walk+Math.sin(t*1.7)*.0007*(1-walk),root=mul(T(pos[0],pos[1]+bob,pos[2]),RY(yaw));
+ return {groups:Object.values(g),pose(pos,yaw,{walk=0,phase=0,wave=0,t=0,talk=0,scale=1}={}){
+  const bob=((1-Math.cos(phase*2))*.002*walk+Math.sin(t*1.7)*.0007*(1-walk))*scale,root=mul(T(pos[0],pos[1]+bob,pos[2]),RY(yaw),new Float32Array([scale,0,0,0,0,scale,0,0,0,0,scale,0,0,0,0,1]));
   g.body.model=mul(root,RY(Math.sin(phase)*.025*walk+Math.sin(t*2)*.012*talk));
   for(const side of [1,-1]){
    const left=side===1,suffix=left?'L':'R',swing=Math.sin(phase+(left?0:Math.PI)),hip=[side*.035,HIP,0],knee=[side*.034,KNEE,.002],shoulder=[side*(a.build==='broad'?.084:.077),SHOULDER,0],elbow=[side*.105,ELBOW,.003];
