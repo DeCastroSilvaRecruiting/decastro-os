@@ -72,7 +72,7 @@ async function textureSamplers(g) {
   const out = {};
   if (typeof createImageBitmap === 'undefined' || !g.json.textures) return out;
   await Promise.all(g.json.textures.map(async (t, ti) => {
-    const im = g.json.images?.[t.source]; if (!im || im.bufferView == null) return;
+    const im = g.json.images?.[imageSource(g, ti)]; if (!im || im.bufferView == null) return;
     const bv = g.json.bufferViews[im.bufferView];
     try {
       const bmp = await createImageBitmap(new Blob([g.bin.slice(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength)], { type: im.mimeType || 'image/png' }));
@@ -86,8 +86,9 @@ async function textureSamplers(g) {
 }
 
 /** The image behind a glTF texture, decoded at full size (up to 2048), for the GPU. Browser only. */
-async function textureImage(g, ti) {
-  const t = g.json.textures?.[ti], im = t && g.json.images?.[t.source];
+const imageSource = (g, ti) => { const t = g.json.textures?.[ti]; return t ? t.source ?? t.extensions?.EXT_texture_webp?.source ?? t.extensions?.KHR_texture_basisu?.source : undefined; };
+async function textureImage(g, src) {
+  const im = src != null ? g.json.images?.[src] : null;
   if (!im || im.bufferView == null || typeof createImageBitmap === 'undefined') return null;
   const bv = g.json.bufferViews[im.bufferView];
   try {
@@ -105,10 +106,11 @@ async function textureImage(g, ti) {
  */
 export async function gltfToMeshes(g, { extraMatrix = I4() } = {}) {
   const samplers = await textureSamplers(g);
+  // Blender writes one texture per material even when they all share one atlas image, so count images, not textures.
   const texUse = new Map();
-  for (const m of g.json.meshes || []) for (const p of m.primitives) { const ti = g.json.materials?.[p.material]?.pbrMetallicRoughness?.baseColorTexture?.index; if (ti != null) texUse.set(ti, (texUse.get(ti) || 0) + 1); }
-  const atlasIndex = [...texUse.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-  const image = atlasIndex != null ? await textureImage(g, atlasIndex) : null;
+  for (const m of g.json.meshes || []) for (const p of m.primitives) { const ti = g.json.materials?.[p.material]?.pbrMetallicRoughness?.baseColorTexture?.index; const src = ti != null ? imageSource(g, ti) : undefined; if (src != null) texUse.set(src, (texUse.get(src) || 0) + 1); }
+  const atlasSource = [...texUse.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const image = atlasSource != null ? await textureImage(g, atlasSource) : null;
   const opaque = new Mesh(), glass = new Mesh(), foliage = new Mesh();
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   const scene = g.json.scenes?.[g.json.scene ?? 0] || { nodes: (g.json.nodes || []).map((_, i) => i) };
@@ -130,7 +132,7 @@ export async function gltfToMeshes(g, { extraMatrix = I4() } = {}) {
     const nor = p.attributes.NORMAL != null ? accessor(g, p.attributes.NORMAL) : null;
     const uv = p.attributes.TEXCOORD_0 != null ? accessor(g, p.attributes.TEXCOORD_0) : null;
     const colA = p.attributes.COLOR_0 != null ? g.json.accessors[p.attributes.COLOR_0] : null, col = colA ? accessor(g, p.attributes.COLOR_0) : null, cn = colA ? SIZE[colA.type] : 0;
-    const onGPU = !!image && pbr.baseColorTexture?.index === atlasIndex && !!uv;
+    const onGPU = !!image && pbr.baseColorTexture && imageSource(g, pbr.baseColorTexture.index) === atlasSource && !!uv;
     const tex = pbr.baseColorTexture && !onGPU ? samplers[pbr.baseColorTexture.index] : null;
     const UV = (k) => (onGPU ? [uv[k * 2], uv[k * 2 + 1]] : image ? [-9, -9] : uv ? [uv[k * 2], uv[k * 2 + 1]] : [0, 0]);
     const idx = p.indices != null ? accessor(g, p.indices) : Float32Array.from({ length: count }, (_, i) => i);
