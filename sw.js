@@ -15,7 +15,7 @@ self.addEventListener('fetch', (e) => {
   if (req.mode === 'navigate') token = Date.now();
   const code = /\.(js|mjs|css|json|html)$/.test(url.pathname);
   const target = code ? `${url.pathname}${url.search ? `${url.search}&` : '?'}v=${token}` : req.url;
-  const fresh = req.mode === 'navigate' ? fetch(req, { cache: 'no-cache' }) : fetch(target, { cache: 'no-cache', credentials: 'same-origin' });
+  const fresh = req.mode === 'navigate' ? fetch(req) : fetch(target, { cache: 'no-cache', credentials: 'same-origin' });
   e.respondWith(fresh.then((res) => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); } return res; })
     .catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html'))));
 });
