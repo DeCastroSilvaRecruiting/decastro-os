@@ -4,6 +4,8 @@ The operating system of the De Castro Empire — one place to originate and exec
 
 **Zero dependencies, zero build step, zero server.** Plain HTML, CSS and JavaScript modules, hosted free on GitHub Pages.
 
+[Explore Matthew de Castro Silva’s professional portfolio](https://decastrosilvarecruiting.github.io/decastro-os/portfolio/) · Global talent acquisition, recruitment technology and CV.
+
 ## Modules
 
 | Module | What it does |
