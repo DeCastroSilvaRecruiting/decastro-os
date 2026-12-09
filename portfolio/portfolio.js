@@ -42,23 +42,23 @@ function draw(time) {
     ctx.stroke();
   };
   for (let i = -3; i <= 3; i++) {
-    line([position(i, -3, 0), position(i, 3, 0)], "#42634b");
-    line([position(-3, i, 0), position(3, i, 0)], "#42634b");
+    line([position(i, -3, 0), position(i, 3, 0)], "#235573");
+    line([position(-3, i, 0), position(3, i, 0)], "#235573");
   }
   const sites = [[-2, 1], [-1, -2], [2, -1], [1, 2]];
   const hubs = sites.map(([x, y]) => position(x, y, 1));
-  line([...hubs, hubs[0]], "#9fac76");
+  line([...hubs, hubs[0]], "#4996b6");
   hubs.forEach(([x, y], i) => {
     const active = selected === i;
     const floor = position(...sites[i], 0);
-    line([floor, [x, y]], "#d0e4b7");
+    line([floor, [x, y]], "#82c7ed");
     ctx.beginPath(); ctx.arc(x, y, active ? 9 : 5, 0, Math.PI * 2);
-    ctx.fillStyle = active ? "#d2f28f" : "#99b49e"; ctx.fill();
+    ctx.fillStyle = active ? "#70e2f5" : "#8db9cb"; ctx.fill();
     if (active) {
       ctx.beginPath(); ctx.arc(x, y, 14 + Math.sin(time / 650) * 2, 0, Math.PI * 2);
-      ctx.strokeStyle = "#b5d881"; ctx.stroke();
+      ctx.strokeStyle = "#72d8fa"; ctx.stroke();
     }
-    ctx.font = "11px monospace"; ctx.textAlign = "center"; ctx.fillStyle = "#f2f6e5";
+    ctx.font = "11px monospace"; ctx.textAlign = "center"; ctx.fillStyle = "#d6f4ff";
     ctx.fillText(stages[i][0].toUpperCase(), x, y - 22);
   });
 }
@@ -77,3 +77,15 @@ function updateMotion() {
 new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; updateMotion(); }).observe(canvas);
 new ResizeObserver(() => draw(0)).observe(canvas);
 motion.addEventListener("change", updateMotion);
+
+function showRole() {
+  const role = document.getElementById(location.hash.slice(1));
+  if (role instanceof HTMLDetailsElement) role.open = true;
+}
+window.addEventListener("hashchange", showRole);
+document.querySelectorAll(".stats a").forEach(link => {
+  link.addEventListener("click", () => {
+    document.getElementById(link.hash.slice(1)).open = true;
+  });
+});
+showRole();
