@@ -102,3 +102,53 @@ details:target {border-color:#0687a5}
   .button {padding:14px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.employer {
+  width:100px;
+  aspect-ratio:5/3;
+  background:white url(employers.webp) center top / 100% 700% no-repeat;
+  border-radius:6px;
+  box-shadow:0 0 0 1px #122a4212;
+}
+.mark1 {background-position-y:16.6667%}
+.mark2 {background-position-y:33.3333%}
+.mark3 {background-position-y:50%}
+.mark4 {background-position-y:66.6667%}
+.mark5 {background-position-y:83.3333%}
+.mark6 {background-position-y:100%}
+summary:has(.employer) {padding-left:118px}
+summary .employer {position:absolute;left:0;top:50%;transform:translateY(-50%)}
+.restaurants {display:flex;gap:12px;margin-top:18px}
+.display {min-height:430px;overflow:hidden}
+.display canvas {touch-action:none;cursor:grab}
+.display canvas:active {cursor:grabbing}
+.display canvas:focus-visible {outline:2px solid #70e2f5;outline-offset:-3px}
+.display small,.guide {pointer-events:none}
+.view-tools,.tour {display:flex;gap:6px}
+.view-tools {position:absolute;right:14px;top:11px}
+.view-tools button,.tour button {
+  font:500 13px Arial,sans-serif;color:#daf5ff;background:#081e31;
+  border:1px solid #416078;border-radius:8px;cursor:pointer;
+  min-width:36px;min-height:36px;padding:6px 10px;
+}
+.view-tools button:hover,.tour button:hover,.switch button:hover {border-color:#72dfff}
+.guide {position:absolute;bottom:16px;width:100%;text-align:center;color:#b6cddd;font-size:13px}
+.tour {margin-top:22px;flex-wrap:wrap;justify-content:space-between}
+.tour button[aria-pressed=true] {color:#031828;background:var(--accent)}
+#next {color:#85e6fc;border-color:transparent;background:none}
+.console {grid-template-columns:1.25fr 1fr}
+.inspector {padding:clamp(20px,2.6vw,42px)}
+@media(max-width:850px) {
+  .console {grid-template-columns:1fr}
+  .console .display {min-height:clamp(320px,84vw,420px)}
+  .inspector {min-height:0}
+}
+@media(max-width:540px){
+  summary .employer {width:68px}
+  summary:has(.employer) {padding-left:79px}
+  .display small {font-size:9px;left:12px;top:22px}
+  .view-tools {right:9px}
+  .inspector {padding:16px}
+  .switch {margin-bottom:18px}
+  .switch button {padding:9px}
+  .tour button {font-size:12px;padding:6px 8px}
+}
